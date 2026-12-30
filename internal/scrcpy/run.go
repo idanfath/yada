@@ -90,12 +90,14 @@ func Run(ctx context.Context, c *config.Config, command string, words []string) 
 }
 
 func open(ctx context.Context, c *config.Config, command string, t Target) error {
-	name, args, mic := t.Device.Name, t.Args, false
+	name, args := t.Device.Name, t.Args
+	var camera cameraOptions
 	var err error
 	if command == "camera" || command == "webcam" {
-		if args, mic, err = cameraArgs(command, args); err != nil {
+		if camera, err = parseCamera(command, args); err != nil {
 			return err
 		}
+		args = camera.args
 	}
 	serial, err := adb.Serial(c, t.Device)
 	if err != nil {
@@ -122,12 +124,15 @@ func open(ctx context.Context, c *config.Config, command string, t Target) error
 			[]string{"-s", serial, "--window-title=" + name + " camera"}, args))
 	case "webcam":
 		var sound []string
-		if mic {
+		if camera.mic {
 			if sound, err = c.Expand(name, "mic", nil); err != nil {
 				return err
 			}
 		}
-		return webcam(ctx, serial, name, args, mic, sound)
+		if !camera.preview {
+			args = append(args, "--no-window")
+		}
+		return webcam(ctx, serial, name, args, camera, sound)
 	}
 	return fmt.Errorf("unknown command '%s'", command)
 }

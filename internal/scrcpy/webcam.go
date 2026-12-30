@@ -61,7 +61,7 @@ const waitForServerFile = `f=/data/local/tmp/scrcpy-server.jar
 i=0; while [ ! -e $f ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i+1)); done
 i=0; while [ -e $f ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done`
 
-func webcam(ctx context.Context, serial, name string, args []string, mic bool, micArgs []string) error {
+func webcam(ctx context.Context, serial, name string, args []string, camera cameraOptions, micArgs []string) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	node, ok := loadedWebcams()[webcamLabel(name)]
@@ -72,7 +72,7 @@ func webcam(ctx context.Context, serial, name string, args []string, mic bool, m
 	var sound sync.WaitGroup
 	defer sound.Wait()
 	defer stop()
-	if mic {
+	if camera.mic {
 		sound.Go(func() {
 			adb.Run(serial, "shell", waitForServerFile)
 			if ctx.Err() != nil {
@@ -83,7 +83,11 @@ func webcam(ctx context.Context, serial, name string, args []string, mic bool, m
 			}
 		})
 	}
-	fmt.Printf("Webcam in your apps: %s. Close the preview to stop.\n", ui.Bold(webcamLabel(name)))
+	stopHint := "Ctrl+C to stop."
+	if camera.preview {
+		stopHint = "Close the preview to stop."
+	}
+	fmt.Printf("Webcam in your apps: %s. %s\n", ui.Bold(webcamLabel(name)), stopHint)
 	return runCamera(ctx, name, sharedSDL, slices.Concat([]string{"--v4l2-sink=" + node, "-s", serial,
 		"--window-title=" + name + " camera"}, args))
 }

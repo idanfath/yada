@@ -64,31 +64,69 @@ func Parse(c *config.Config, words []string) ([]Target, error) {
 	return targets, nil
 }
 
-func cameraArgs(command string, args []string) (out []string, mic bool, err error) {
-	facing := "--camera-facing=back"
+type cameraOptions struct {
+	args         []string
+	mic, preview bool
+}
+
+func parseCamera(command string, args []string) (cameraOptions, error) {
+	var o cameraOptions
+	var kept []string
+	facing, rotation, flip := "--camera-facing=back", "", false
 	for _, arg := range args {
+		name, value, _ := strings.Cut(arg, "=")
 		switch {
 		case arg == "--front" || arg == "--back":
 			facing = "--camera-facing=" + arg[2:]
-		case strings.HasPrefix(arg, "--camera-id"), strings.HasPrefix(arg, "--camera-facing"):
+		case name == "--camera-id" || name == "--camera-facing":
 			facing = ""
-			out = append(out, arg)
-		case arg == "--mic":
-			if command != "webcam" {
-				return nil, false, fmt.Errorf("--mic only works with webcam")
+			kept = append(kept, arg)
+		case name == "--rotate":
+			if !slices.Contains([]string{"0", "90", "180", "270"}, value) {
+				return o, fmt.Errorf("use --rotate=90, --rotate=180 or --rotate=270")
 			}
-			mic = true
+			rotation = value
+		case arg == "--flip":
+			flip = true
+		case arg == "--mic" || arg == "--preview":
+			if command != "webcam" {
+				return o, fmt.Errorf("%s only works with webcam", arg)
+			}
+			o.mic = o.mic || arg == "--mic"
+			o.preview = o.preview || arg == "--preview"
 		case arg == "--no-mic":
-			mic = false
+			o.mic = false
+		case command == "webcam" && arg == "--no-window":
+			o.preview = false
 		default:
-			out = append(out, arg)
+			kept = append(kept, arg)
 		}
 	}
-	base := []string{"--video-source=camera", "--no-audio", "--camera-size=1920x1080"}
+	o.args = []string{"--video-source=camera", "--no-audio", "--camera-size=1920x1080"}
 	if facing != "" {
-		base = append(base, facing)
+		o.args = append(o.args, facing)
 	}
-	return append(base, out...), mic, nil
+	o.args = append(o.args, kept...)
+	if rotation != "" || flip {
+		o.args = append(o.args, "--capture-orientation="+orientation(rotation, flip))
+	}
+	return o, nil
+}
+
+func orientation(rotation string, flip bool) string {
+	if rotation == "" {
+		rotation = "0"
+	}
+	if !flip {
+		return rotation
+	}
+	switch rotation {
+	case "90":
+		return "flip270"
+	case "270":
+		return "flip90"
+	}
+	return "flip" + rotation
 }
 
 type size struct{ width, height int }
@@ -108,6 +146,7 @@ func parseSize(text string) (size, bool) {
 func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 	var out []string
 	var limit, shape *size
+	sideways := map[string]bool{}
 	for _, arg := range args {
 		flag, value, _ := strings.Cut(arg, "=")
 		switch flag {
@@ -128,6 +167,8 @@ func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 			if parsed, ok := parseSize(dimensions); ok {
 				shape = &parsed
 			}
+		case "--capture-orientation", "--display-orientation":
+			sideways[flag] = slices.Contains([]string{"90", "270", "flip90", "flip270"}, value)
 		}
 		out = append(out, arg)
 	}
@@ -140,6 +181,9 @@ func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 			return out, nil
 		}
 		shape = &current
+	}
+	if sideways["--capture-orientation"] != sideways["--display-orientation"] {
+		shape = &size{shape.height, shape.width}
 	}
 	if shape.width*limit.height > shape.height*limit.width {
 		return append(out, fmt.Sprintf("--window-width=%d", limit.width)), nil

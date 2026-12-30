@@ -79,8 +79,8 @@ After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab`
 | `yada control <device,...>` | keyboard and mouse on the devices, no window |
 | `yada use <devices> [args]` | mirror with the keyboard and mouse captured |
 | `yada mirror <devices> [args]` | show the screen |
-| `yada camera <devices> [args]` | show the camera, `--front` or `--back` |
-| `yada webcam <devices> [args]` | camera as a webcam, `--mic` adds the microphone |
+| `yada camera <devices> [args]` | show the camera |
+| `yada webcam <devices> [args]` | camera as a webcam, no window |
 | `yada mic <devices> [args]` | microphone in PC apps |
 | `yada adb <device> <args...>` | run an adb command on the device |
 
@@ -90,6 +90,16 @@ Args go to scrcpy and belong to the devices just before them:
 yada mirror tab,fold --fast              # both
 yada webcam tab --front fold --back      # each its own
 ```
+
+Options for `camera` and `webcam`:
+
+| Option | |
+|---|---|
+| `--front`, `--back` | which camera, back if omitted |
+| `--rotate=90`, `180`, `270` | turn the picture clockwise |
+| `--flip` | mirror the picture left to right |
+| `--mic` | `webcam` only, add the microphone |
+| `--preview` | `webcam` only, show the picture on the PC. Closing it stops the webcam |
 
 Fish completes commands, devices, and your own flags.
 
