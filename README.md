@@ -162,6 +162,7 @@ The second one types on two real devices.
 
 - `use`, `webcam`, and `mic` stay on scrcpy 3.3.4 because `shim/grab.c` and `PULSE_SINK` only work with its shared SDL2. `control` speaks the 3.3.4 protocol. If apt updates scrcpy, change `serverVersion` in `internal/control/phone.go` and run the device test.
 - Two scrcpy servers on one device share one file. `webcam --mic` starts the microphone only after the webcam's server has loaded and deleted it.
+- The Xiaomi Pad 6 sometimes stops its video encoder just after the camera starts, with `CVP metadata not available` in logcat. `camera` and `webcam` start again when the connection drops in the first 10 seconds, up to three tries.
 - The bash and Python version from before is at the git tag `phone-bash`.
 
 ## Credits

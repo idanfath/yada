@@ -115,8 +115,8 @@ func open(ctx context.Context, c *config.Config, command string, t Target) error
 	case "use":
 		return captured(ctx, serial, name, args)
 	case "camera":
-		return program(ctx, latest, nil, slices.Concat(
-			[]string{"-s", serial, "--window-title=" + name + " camera"}, args)...).Run()
+		return runCamera(ctx, name, latest, slices.Concat(
+			[]string{"-s", serial, "--window-title=" + name + " camera"}, args))
 	case "webcam":
 		var sound []string
 		if mic {

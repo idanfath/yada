@@ -84,6 +84,6 @@ func webcam(ctx context.Context, serial, name string, args []string, mic bool, m
 		})
 	}
 	fmt.Printf("Webcam in your apps: %s. Close the preview to stop.\n", ui.Bold(webcamLabel(name)))
-	return program(ctx, sharedSDL, nil, slices.Concat([]string{"--v4l2-sink=" + node, "-s", serial,
-		"--window-title=" + name + " camera"}, args)...).Run()
+	return runCamera(ctx, name, sharedSDL, slices.Concat([]string{"--v4l2-sink=" + node, "-s", serial,
+		"--window-title=" + name + " camera"}, args))
 }
