@@ -8,12 +8,8 @@ const (
 )
 
 const (
-	keyQ            = 16
-	keyRightControl = 97
-	keyA            = 30
-	keyZ            = 44
-	keyVolumeUp     = 115
-	buttonLeft      = 0x110
+	keyQ       = 16
+	buttonLeft = 0x110
 )
 
 const (
@@ -30,8 +26,6 @@ const (
 )
 
 var shortcuts = map[uint16]uint32{35: androidHome, 48: androidBack, 31: androidAppSwitch}
-
-var digits = map[uint16]int{11: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9}
 
 var hidToLinux = []uint16{
 	0, 0, 0, 0, 30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,

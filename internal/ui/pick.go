@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"bufio"
 	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -63,4 +65,18 @@ func Pick(title string, options []string) (int, bool) {
 		}
 		fmt.Printf("\x1b[%dA", len(options))
 	}
+}
+
+func Confirm(question string) bool {
+	if !In {
+		return false
+	}
+	fmt.Printf("  %s %s ", question, Dim("[y/N]"))
+	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil {
+		fmt.Println()
+		return false
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
 }

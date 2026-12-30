@@ -8,6 +8,7 @@ import (
 
 	"yada/internal/adb"
 	"yada/internal/config"
+	"yada/internal/network"
 	"yada/internal/scrcpy"
 	"yada/internal/ui"
 )
@@ -44,7 +45,7 @@ func connect(c *config.Config, args []string) error {
 		return err
 	}
 	return each(targets, "connecting", func(device config.Device) (string, error) {
-		serial, err := adb.Connect(device)
+		serial, err := adb.Connect(c, device)
 		return "connected " + ui.Dim(serial), err
 	})
 }
@@ -68,12 +69,30 @@ func setup(c *config.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	return setUp(device)
+	return setUp(c, device)
 }
 
-func setUp(device config.Device) error {
+func setUp(c *config.Config, device config.Device) error {
+	serial, ip, err := adb.USBAddress(device)
+	if err != nil {
+		return err
+	}
+	name, err := network.To(ip)
+	if err != nil {
+		return err
+	}
+	if !c.Trusts(name) {
+		question := fmt.Sprintf("The network %s is not trusted yet. Reach your devices over it?", ui.Bold(name))
+		if !ui.Confirm(question) {
+			fmt.Printf("  Not trusted. %s works over USB here.\n", device.Name)
+			return nil
+		}
+		if err := c.Trust(name); err != nil {
+			return err
+		}
+	}
 	return each([]config.Device{device}, "setting up", func(device config.Device) (string, error) {
-		serial, err := adb.Setup(device)
+		serial, err := adb.Setup(c, device, serial, ip)
 		return "connected at " + serial + ". You can unplug the cable.", err
 	})
 }
@@ -120,10 +139,10 @@ func listUSB(c *config.Config) error {
 		return errors.New("nothing plugged in over USB")
 	}
 	fmt.Print(ui.Table(rows))
-	return offerSetup(unfinished)
+	return offerSetup(c, unfinished)
 }
 
-func offerSetup(unfinished []config.Device) error {
+func offerSetup(c *config.Config, unfinished []config.Device) error {
 	if len(unfinished) == 0 {
 		return nil
 	}
@@ -142,5 +161,5 @@ func offerSetup(unfinished []config.Device) error {
 	if !ok {
 		return nil
 	}
-	return setUp(unfinished[i])
+	return setUp(c, unfinished[i])
 }

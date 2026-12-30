@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const networkField = "@wifi"
+
 type Device struct {
 	Name  string
 	Model string
@@ -36,9 +38,10 @@ func (r rule) coversCommand(command string) bool {
 }
 
 type Config struct {
-	Path    string
-	Devices []Device
-	rules   []rule
+	Path     string
+	Devices  []Device
+	Networks []string
+	rules    []rule
 }
 
 func directory(variable, fallback string) string {
@@ -66,6 +69,11 @@ func Load(file string) (*Config, error) {
 		fields := strings.Fields(lines.Text())
 		switch {
 		case len(fields) == 0 || strings.HasPrefix(fields[0], "#"):
+		case fields[0] == networkField:
+			if len(fields) == 1 {
+				return nil, fmt.Errorf("%s:%d: expected \"%s network name\"", file, number, networkField)
+			}
+			c.Networks = append(c.Networks, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines.Text()), networkField)))
 		case len(fields) == 2:
 			c.Devices = append(c.Devices, Device{Name: fields[0], Model: fields[1]})
 		case len(fields) > 3:
@@ -140,4 +148,30 @@ func (c *Config) Flags(device, command string) []string {
 		}
 	}
 	return flags
+}
+
+func (c *Config) Trusts(network string) bool { return slices.Contains(c.Networks, network) }
+
+func (c *Config) Trust(network string) error {
+	data, err := os.ReadFile(c.Path)
+	if err != nil {
+		return err
+	}
+	line := networkField + "  " + network + "\n"
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		line = "\n" + line
+	}
+	if len(c.Networks) == 0 {
+		line = "\n# Networks where yada may reach devices over Wi-Fi\n" + line
+	}
+	f, err := os.OpenFile(c.Path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err = f.WriteString(line); err != nil {
+		f.Close()
+		return err
+	}
+	c.Networks = append(c.Networks, network)
+	return f.Close()
 }

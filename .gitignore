@@ -1,2 +1,3 @@
 /yada
 *.so
+__pycache__/

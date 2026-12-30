@@ -58,9 +58,11 @@ func Run(ctx context.Context, c *config.Config, command string, words []string) 
 		}
 	}
 	if command == "webcam" {
-		if err := addWebcams(c.Names(), targets); err != nil {
+		service, err := addWebcams(c.Names(), targets)
+		if err != nil {
 			return err
 		}
+		defer service.Close()
 	}
 
 	var group sync.WaitGroup
@@ -95,7 +97,7 @@ func open(ctx context.Context, c *config.Config, command string, t Target) error
 			return err
 		}
 	}
-	serial, err := adb.Serial(t.Device)
+	serial, err := adb.Serial(c, t.Device)
 	if err != nil {
 		return err
 	}

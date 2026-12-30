@@ -3,37 +3,31 @@ package control
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
-	"os"
+	"net"
 	"slices"
 	"sync"
 	"time"
 
+	"yada/internal/adb"
 	"yada/internal/config"
+	"yada/internal/protocol"
 	"yada/internal/ui"
 )
 
 const (
-	colorIdle   = "#444444"
-	colorError  = "#b3261e"
-	watchdog    = 5 * time.Second
-	releasePoll = 20 * time.Millisecond
-	retryDelay  = 2 * time.Second
+	colorIdle     = "#c9cdd2"
+	colorError    = "#e5645a"
+	retryDelay    = 2 * time.Second
+	messageTime   = 1500 * time.Millisecond
+	reconnectTime = 5 * time.Second
 )
 
-var colors = []string{"#2f6fed", "#c2561f", "#2a8a50", "#8a45b8"}
-
-type input interface {
-	read(buffer []byte) ([]inputEvent, error)
-	grab(on bool) error
-	held() (bool, error)
-	close()
-}
-
-func (d *inputDevice) close() { d.file.Close() }
+var colors = []string{"#5b8def", "#e08a4f", "#4fb286", "#b07fe0"}
 
 type label interface {
-	Show(color, text string, duration time.Duration)
+	Show(color, text string, duration time.Duration, pulse bool)
 }
 
 type device struct {
@@ -44,43 +38,38 @@ type device struct {
 	clipboard []byte
 }
 
-func (d *device) title() string { return fmt.Sprintf("%d  %s", d.number, d.Name) }
-
 type controller struct {
+	config  *config.Config
 	devices []*device
-	inputs  []input
 	current *device
+	service net.Conn
 	label   label
 	screen  *screen
+	shown   int
 
 	actions chan func()
 	done    chan struct{}
 	stop    sync.Once
+	failed  error
 	helpers sync.WaitGroup
 
-	onDevice bool
-	pending  bool
-
-	rightControl bool
-	tap          bool
-	keys         []byte
-	modifiers    byte
-	buttons      byte
-	move         [4]int
+	onDevice  bool
+	keys      []byte
+	modifiers byte
+	buttons   byte
+	move      [4]int
 }
 
-func newController(devices []*device, label label, screen *screen) *controller {
+func newController(config *config.Config, devices []*device, service net.Conn, label label, screen *screen) *controller {
 	c := &controller{
+		config:  config,
 		devices: devices,
 		current: devices[0],
+		service: service,
 		label:   label,
 		screen:  screen,
 		actions: make(chan func(), 64),
 		done:    make(chan struct{}),
-		pending: true,
-	}
-	if i := slices.IndexFunc(devices, func(d *device) bool { return d.phone != nil }); i >= 0 {
-		c.current = devices[i]
 	}
 	for _, d := range devices {
 		if d.phone == nil {
@@ -113,29 +102,18 @@ func (c *controller) running() bool {
 }
 
 func (c *controller) loop() {
-	alarm := time.AfterFunc(watchdog, func() {
-		fmt.Fprintln(os.Stderr, "\ryada: control stopped responding, giving the keyboard and mouse back")
-		os.Exit(1)
-	})
-	defer alarm.Stop()
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
+	go c.receive()
+	c.sendConnected()
+	beat := time.NewTicker(protocol.Heartbeat)
+	defer beat.Stop()
 	for c.running() {
-		alarm.Reset(watchdog)
-		var released <-chan time.Time
-		if c.pending {
-			released = time.After(releasePoll)
-		}
 		select {
 		case <-c.done:
 			return
 		case action := <-c.actions:
 			action()
-		case <-released:
-		case <-tick.C:
-		}
-		if c.pending && c.running() {
-			c.toDevice()
+		case <-beat.C:
+			c.sendConnected()
 		}
 		for _, d := range c.devices {
 			if d.phone != nil {
@@ -147,19 +125,93 @@ func (c *controller) loop() {
 	}
 }
 
+func (c *controller) sendConnected() {
+	var mask byte
+	for _, d := range c.devices {
+		if d.phone != nil {
+			mask |= 1 << (d.number - 1)
+		}
+	}
+	c.service.SetWriteDeadline(time.Now().Add(sendTimeout))
+	if _, err := c.service.Write([]byte{mask}); err != nil {
+		c.serviceLost()
+	}
+}
+
+func (c *controller) serviceLost() {
+	if c.running() {
+		c.failed = errors.New("the yada service stopped\nSee: journalctl -u yada")
+		c.quit()
+	}
+}
+
+func (c *controller) receive() {
+	for {
+		buffer := make([]byte, protocol.MaxSize)
+		n, err := c.service.Read(buffer)
+		if err != nil || n == 0 {
+			c.post(c.serviceLost)
+			return
+		}
+		if !c.post(func() { c.message(buffer[0], buffer[1:n]) }) {
+			return
+		}
+	}
+}
+
+func (c *controller) message(kind byte, payload []byte) {
+	switch kind {
+	case protocol.Events:
+		c.handle(protocol.DecodeEvents(payload))
+	case protocol.PC:
+		c.toPC()
+	case protocol.Failure:
+		c.say("Keyboard + mouse are in use ("+string(payload)+")", colorError, 2500*time.Millisecond)
+	case protocol.Shortcut:
+		if len(payload) == 2 {
+			c.shortcut(binary.LittleEndian.Uint16(payload))
+		}
+	case protocol.Active, protocol.Unavailable:
+		if len(payload) != 1 || payload[0] < 1 || int(payload[0]) > len(c.devices) {
+			return
+		}
+		d := c.devices[payload[0]-1]
+		if kind == protocol.Active {
+			c.toDevice(d)
+		} else {
+			c.notConnected(d)
+		}
+	}
+}
+
 func (c *controller) say(text, color string, duration time.Duration) {
+	c.shown++
 	c.screen.status(text, color)
-	c.label.Show(color, text, duration)
+	c.label.Show(color, text, duration, false)
+}
+
+func (c *controller) then(delay time.Duration, action func()) {
+	shown := c.shown
+	time.AfterFunc(delay, func() {
+		c.post(func() {
+			if c.shown == shown {
+				action()
+			}
+		})
+	})
 }
 
 func (c *controller) showCurrent() {
 	if c.onDevice {
-		c.say(c.current.title(), c.current.color, 0)
+		c.say(c.current.Name, c.current.color, 0)
 	}
 }
 
 func (c *controller) activate() {
 	target := c.current.phone
+	if target == nil {
+		return
+	}
 	target.press(androidWakeup)
 	go func() {
 		text := pcClipboard()
@@ -189,57 +241,21 @@ func (c *controller) copyToPC(d *device, text []byte) {
 	go setPCClipboard(text)
 }
 
-func (c *controller) selectDevice(number int) {
-	if number > len(c.devices) {
-		return
-	}
-	d := c.devices[number-1]
-	switch {
-	case d.phone == nil:
-		c.notConnected(d)
-	case !c.onDevice:
-		c.current, c.pending = d, true
-	case d != c.current:
-		c.releaseAll()
-		c.current = d
-		c.activate()
-	}
-}
-
 func (c *controller) notConnected(d *device) {
-	c.say(d.Name+" is not connected", colorError, 1500*time.Millisecond)
-	if c.onDevice {
-		time.AfterFunc(1500*time.Millisecond, func() { c.post(c.showCurrent) })
-	}
+	c.say(d.Name+" is not connected", colorError, messageTime)
+	c.then(messageTime, c.showCurrent)
 }
 
-func (c *controller) toDevice() {
-	if c.current.phone == nil {
-		c.pending = false
-		c.notConnected(c.current)
-		return
+func (c *controller) toDevice(d *device) {
+	if c.onDevice && d != c.current {
+		c.releaseAll()
 	}
-	for _, in := range c.inputs {
-		if held, err := in.held(); err == nil && held {
-			return
-		}
-	}
-	c.pending = false
-	for _, in := range slices.Clone(c.inputs) {
-		if err := in.grab(true); err != nil {
-			c.toPC()
-			c.say(fmt.Sprintf("Keyboard + mouse are in use (%v)", err), colorError, 2500*time.Millisecond)
-			return
-		}
-	}
-	c.onDevice = true
+	c.current, c.onDevice = d, true
+	c.reset()
 	c.activate()
 }
 
 func (c *controller) toPC() {
-	for _, in := range c.inputs {
-		in.grab(false)
-	}
 	if c.onDevice {
 		c.onDevice = false
 		c.say("PC", colorIdle, 900*time.Millisecond)
@@ -297,43 +313,15 @@ func set(mask *byte, bit byte, on bool) {
 	}
 }
 
-func (c *controller) rightControlKey(down bool) {
-	c.rightControl = down
-	switch {
-	case down:
-		c.tap = true
-	case !c.tap:
-	case c.onDevice:
-		c.toPC()
-	default:
-		c.pending = !c.pending
-	}
-}
-
 func (c *controller) shortcut(code uint16) {
 	if code == keyQ {
 		c.quit()
-	} else if android, ok := shortcuts[code]; ok {
+	} else if android, ok := shortcuts[code]; ok && c.current.phone != nil {
 		c.current.phone.press(android)
 	}
 }
 
 func (c *controller) key(code uint16, down bool) {
-	if code == keyRightControl {
-		c.rightControlKey(down)
-		return
-	}
-	if down {
-		c.tap = false
-	}
-	if number, ok := digits[code]; ok && c.rightControl && down {
-		if number > 0 {
-			c.selectDevice(number)
-		} else if c.onDevice {
-			c.toPC()
-		}
-		return
-	}
 	if !c.onDevice || c.current.phone == nil {
 		return
 	}
@@ -342,8 +330,6 @@ func (c *controller) key(code uint16, down bool) {
 	media, isMedia := mediaKeys[code]
 	usage, isKey := usages[code]
 	switch {
-	case c.rightControl && down && !isButton:
-		c.shortcut(code)
 	case isButton:
 		c.flushMove()
 		set(&c.buttons, button, down)
@@ -366,60 +352,27 @@ func (c *controller) key(code uint16, down bool) {
 	}
 }
 
-func (c *controller) handle(events []inputEvent) {
+func (c *controller) handle(events []protocol.Event) {
 	for _, e := range events {
 		if !c.running() {
 			return
 		}
-		switch e.kind {
+		switch e.Kind {
 		case eventKey:
-			if e.value != 2 {
-				c.key(e.code, e.value == 1)
+			if e.Value != 2 {
+				c.key(e.Code, e.Value == 1)
 			}
 		case eventRelative:
-			if axis, ok := axes[e.code]; ok && c.onDevice {
-				c.move[axis] += int(e.value)
+			if axis, ok := axes[e.Code]; ok && c.onDevice {
+				c.move[axis] += int(e.Value)
 			}
 		case eventSync:
-			if e.code == syncDropped && c.onDevice {
+			if e.Code == syncDropped && c.onDevice {
 				c.releaseAll()
 			}
 		}
 	}
 	c.flushMove()
-}
-
-func (c *controller) addInput(in input) {
-	c.inputs = append(c.inputs, in)
-	if c.onDevice {
-		if held, err := in.held(); err == nil && held {
-			c.toPC()
-			c.pending = true
-		} else {
-			in.grab(true)
-		}
-	}
-	go func() {
-		buffer := make([]byte, eventSize*64)
-		for {
-			events, err := in.read(buffer)
-			if err != nil {
-				c.post(func() { c.removeInput(in) })
-				return
-			}
-			if !c.post(func() { c.handle(events) }) {
-				return
-			}
-		}
-	}()
-}
-
-func (c *controller) removeInput(in input) {
-	c.inputs = slices.DeleteFunc(c.inputs, func(other input) bool { return other == in })
-	in.close()
-	if c.onDevice {
-		c.releaseAll()
-	}
 }
 
 func (c *controller) listen(d *device, p *phone) {
@@ -445,15 +398,19 @@ func (c *controller) listen(d *device, p *phone) {
 func (c *controller) lost(d *device, reason error) {
 	old := d.phone
 	d.phone = nil
+	c.sendConnected()
 	if d == c.current {
-		c.pending = false
 		c.toPC()
 	}
 	c.screen.log(fmt.Sprintf("%s disconnected (%v). Reconnecting", d.Name, reason))
-	c.say(d.Name+" disconnected", colorError, 2500*time.Millisecond)
-	if c.onDevice {
-		time.AfterFunc(2500*time.Millisecond, func() { c.post(c.showCurrent) })
-	}
+	c.say(d.Name+" disconnected", colorError, messageTime)
+	c.then(messageTime, func() {
+		if c.onDevice {
+			c.showCurrent()
+		} else if d.phone == nil {
+			c.label.Show(d.color, d.Name+" reconnecting", reconnectTime, true)
+		}
+	})
 	c.reconnect(d, old)
 }
 
@@ -462,13 +419,18 @@ func (c *controller) reconnect(d *device, old *phone) {
 		if old != nil {
 			old.close()
 		}
+		explained := false
 		for c.running() {
-			p, err := connect(d.Device)
+			p, err := connect(c.config, d.Device)
 			if err == nil {
 				if !c.post(func() { c.reconnected(d, p) }) {
 					p.close()
 				}
 				return
+			}
+			if _, untrusted := errors.AsType[adb.UntrustedError](err); untrusted && !explained {
+				explained = true
+				c.post(func() { c.screen.log(err.Error()) })
 			}
 			select {
 			case <-c.done:
@@ -481,18 +443,16 @@ func (c *controller) reconnect(d *device, old *phone) {
 func (c *controller) reconnected(d *device, p *phone) {
 	d.phone, d.clipboard = p, nil
 	c.listen(d, p)
+	c.sendConnected()
 	c.screen.log(ui.Green("✓") + " " + d.Name + " connected")
 	if !c.onDevice {
-		c.label.Show(d.color, d.Name+" connected", 1500*time.Millisecond)
+		c.label.Show(d.color, d.Name+" connected", messageTime, false)
 	}
 }
 
 func (c *controller) close() {
 	c.quit()
-	for _, in := range c.inputs {
-		in.grab(false)
-		in.close()
-	}
+	c.service.Close()
 	finished := make(chan struct{})
 	go func() { c.helpers.Wait(); close(finished) }()
 	select {

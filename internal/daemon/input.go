@@ -1,4 +1,4 @@
-package control
+package daemon
 
 import (
 	"encoding/binary"
@@ -9,6 +9,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"yada/internal/protocol"
 )
 
 const (
@@ -17,10 +19,24 @@ const (
 	eventSize   = 24
 )
 
-type inputEvent struct {
-	kind, code uint16
-	value      int32
-}
+const (
+	eventSync     = 0
+	eventKey      = 1
+	eventRelative = 2
+	syncDropped   = 3
+)
+
+const (
+	keyA            = 30
+	keyZ            = 44
+	keyRightControl = 97
+	keyVolumeUp     = 115
+	buttonLeft      = 0x110
+	buttonFirst     = 0x100
+	buttonLast      = 0x15f
+)
+
+var digits = map[uint16]int{11: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9}
 
 type inputDevice struct {
 	file *os.File
@@ -41,6 +57,8 @@ func (d *inputDevice) ioctl(request uintptr, argument uintptr) error {
 	}
 	return nil
 }
+
+func (d *inputDevice) close() { d.file.Close() }
 
 func (d *inputDevice) grab(on bool) error {
 	var value uintptr
@@ -68,20 +86,28 @@ func (d *inputDevice) held() (bool, error) {
 	return keys != [96]byte{}, nil
 }
 
-func (d *inputDevice) read(buffer []byte) ([]inputEvent, error) {
+func (d *inputDevice) read(buffer []byte) ([]protocol.Event, error) {
 	n, err := d.file.Read(buffer)
 	if err != nil {
 		return nil, err
 	}
-	events := make([]inputEvent, 0, n/eventSize)
+	events := make([]protocol.Event, 0, n/eventSize)
 	for data := buffer[:n]; len(data) >= eventSize; data = data[eventSize:] {
-		events = append(events, inputEvent{
-			kind:  binary.NativeEndian.Uint16(data[16:]),
-			code:  binary.NativeEndian.Uint16(data[18:]),
-			value: int32(binary.NativeEndian.Uint32(data[20:])),
+		events = append(events, protocol.Event{
+			Kind:  binary.NativeEndian.Uint16(data[16:]),
+			Code:  binary.NativeEndian.Uint16(data[18:]),
+			Value: int32(binary.NativeEndian.Uint32(data[20:])),
 		})
 	}
 	return events, nil
+}
+
+func openInput(node, name string) (*inputDevice, error) {
+	fd, err := unix.Open(node, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &inputDevice{file: os.NewFile(uintptr(fd), node), name: name}, nil
 }
 
 type bitmap []uint64

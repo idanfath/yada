@@ -25,22 +25,22 @@ func usage(path string) string {
 		}
 		return "\n" + ui.Bold(title) + "\n" + ui.Table(rows)
 	}
-	return "yada, yet another device app\n" +
+	return ui.Logo() +
 		section("Connect", [][]string{
 			{"setup", "", "list devices plugged in over USB"},
-			{"setup", "<device>", "enable Wi-Fi ADB over USB, save the IP, connect"},
+			{"setup", "<device>", "enable Wi-Fi ADB over USB and trust the network"},
 			{"connect", "[device,...]", "reconnect without a cable, all devices if omitted"},
 			{"list", "", "show devices and how they are connected"},
 			{"adb", "<device> <args...>", "run any adb command on the device"},
 		}) +
 		section("Control", [][]string{
-			{"control", "<device,...>", "PC keyboard + mouse on the devices, no window, asks for sudo"},
+			{"control", "<device,...>", "PC keyboard + mouse on the devices, no window"},
 			{"use", "<devices> [args]", "mirror with the keyboard + mouse captured by the first device"},
 			{"mirror", "<devices> [args]", "show the screen on the PC"},
 		}) +
 		section("Camera and sound", [][]string{
 			{"camera", "<devices> [args]", "show the camera (--front, --back)"},
-			{"webcam", "<devices> [args]", "use the camera in PC apps (--front, --back, --mic), asks for sudo once per boot"},
+			{"webcam", "<devices> [args]", "use the camera in PC apps (--front, --back, --mic)"},
 			{"mic", "<devices> [args]", "use the microphone in PC apps"},
 		}) +
 		"\n" + ui.Bold("Args") + " go to scrcpy and belong to the devices just before them\n" +
@@ -62,13 +62,6 @@ func run(ctx context.Context, args []string) error {
 	case "help", "-h", "--help":
 		fmt.Print(usage(path))
 		return nil
-	case control.HelperCommand:
-		if len(args) != 1 {
-			return errors.New("missing socket")
-		}
-		return control.Helper(args[0])
-	case control.ServeCommand:
-		return control.Serve()
 	}
 
 	c, err := config.Load(path)
@@ -95,7 +88,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return control.Run(ctx, targets)
+		return control.Run(ctx, c, targets)
 	}
 	if slices.Contains(scrcpy.Commands, command) {
 		return scrcpy.Run(ctx, c, command, args)
@@ -137,7 +130,7 @@ func runADB(c *config.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	serial, err := adb.Serial(device)
+	serial, err := adb.Serial(c, device)
 	if err != nil {
 		return err
 	}

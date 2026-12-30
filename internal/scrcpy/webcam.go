@@ -2,10 +2,9 @@ package scrcpy
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,10 +14,9 @@ import (
 	"golang.org/x/sys/unix"
 
 	"yada/internal/adb"
+	"yada/internal/protocol"
 	"yada/internal/ui"
 )
-
-const loadWebcams = `modprobe -r v4l2loopback && exec modprobe v4l2loopback "$@"`
 
 func webcamLabel(name string) string { return "Phone camera (" + name + ")" }
 
@@ -44,34 +42,19 @@ func missingWebcam(targets []Target) string {
 	return ""
 }
 
-func addWebcams(all []string, targets []Target) error {
-	if missingWebcam(targets) == "" {
-		return nil
-	}
-	for label := range loadedWebcams() {
-		if !strings.HasPrefix(label, "Phone camera") {
-			return errors.New("another app's virtual webcam is loaded\nRemove it first: sudo modprobe -r v4l2loopback")
-		}
-	}
-	labels := make([]string, len(all))
-	for i, name := range all {
-		labels[i] = webcamLabel(name)
-	}
-	sudo := exec.Command("sudo", "-p", "Password, to add virtual webcams (once per boot): ",
-		"sh", "-c", loadWebcams, "sh", fmt.Sprintf("devices=%d", len(all)),
-		"exclusive_caps="+strings.Join(slices.Repeat([]string{"1"}, len(all)), ","),
-		"card_label="+strings.Join(labels, ","))
-	sudo.Stdin, sudo.Stdout, sudo.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := sudo.Run(); err != nil {
-		return errors.New("couldn't add the virtual webcams\nClose apps that use them and try again.")
+func addWebcams(all []string, targets []Target) (net.Conn, error) {
+	service, _, err := protocol.Dial(protocol.Hello{Kind: protocol.KindWebcams, Names: all})
+	if err != nil {
+		return nil, err
 	}
 	for range 30 {
 		if missingWebcam(targets) == "" {
-			return nil
+			return service, nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return fmt.Errorf("no access to the virtual webcam of %s", missingWebcam(targets))
+	service.Close()
+	return nil, fmt.Errorf("no access to the virtual webcam of %s", missingWebcam(targets))
 }
 
 const waitForServerFile = `f=/data/local/tmp/scrcpy-server.jar

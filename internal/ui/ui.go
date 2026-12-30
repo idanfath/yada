@@ -85,3 +85,7 @@ func Fail(err error) {
 		fmt.Fprintln(os.Stderr, "  "+strings.TrimSpace(line))
 	}
 }
+
+func Logo() string {
+	return "\n  " + Hex("#5b8def", "●") + " " + Hex("#e08a4f", "●") + "  " + Bold("yada") + "  " + Dim("yet another device app") + "\n"
+}

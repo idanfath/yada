@@ -72,8 +72,8 @@ type phone struct {
 	failed error
 }
 
-func connect(device config.Device) (*phone, error) {
-	serial, err := adb.Serial(device)
+func connect(c *config.Config, device config.Device) (*phone, error) {
+	serial, err := adb.Serial(c, device)
 	if err != nil {
 		return nil, err
 	}

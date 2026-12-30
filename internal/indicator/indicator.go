@@ -25,10 +25,15 @@ func Start() *Indicator {
 	return &Indicator{process: process, input: input}
 }
 
-func (i *Indicator) Show(color, text string, duration time.Duration) {
-	if i != nil {
-		fmt.Fprintf(i.input, "%s\t%s\t%d\n", color, text, duration.Milliseconds())
+func (i *Indicator) Show(color, text string, duration time.Duration, pulse bool) {
+	if i == nil {
+		return
 	}
+	flag := 0
+	if pulse {
+		flag = 1
+	}
+	fmt.Fprintf(i.input, "%s\t%s\t%d\t%d\n", color, text, duration.Milliseconds(), flag)
 }
 
 func (i *Indicator) Close() {

@@ -1,0 +1,10 @@
+[Unit]
+Description=yada, keyboard and webcam access
+
+[Socket]
+ListenSequentialPacket=/run/yada.sock
+SocketUser=@USER@
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

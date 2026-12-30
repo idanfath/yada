@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"yada/internal/config"
+	"yada/internal/network"
 )
 
 const Port = "5555"
@@ -90,17 +91,43 @@ func Address(name string) string {
 	return strings.TrimSpace(string(ip))
 }
 
-func Connect(device config.Device) (string, error) {
+type UntrustedError struct{ Network, Device string }
+
+func (e UntrustedError) Error() string {
+	return fmt.Sprintf("the network \"%s\" is not trusted, so %s only works over USB here\nPlug in USB and run: yada setup %s",
+		e.Network, e.Device, e.Device)
+}
+
+func requireTrust(c *config.Config, device, ip string) error {
+	name, err := network.To(ip)
+	if err != nil {
+		return err
+	}
+	if !c.Trusts(name) {
+		return UntrustedError{name, device}
+	}
+	return nil
+}
+
+func Connect(c *config.Config, device config.Device) (string, error) {
 	entries, err := List()
 	if err != nil {
 		return "", err
 	}
-	if serial, ok := Find(entries, device, WiFi); ok {
-		return serial, nil
+	if ip := Address(device.Name); ip != "" {
+		if err := requireTrust(c, device.Name, ip); err != nil {
+			if serial, ok := Find(entries, device, WiFi); ok {
+				exec.Command("adb", "disconnect", serial).Run()
+			}
+			return "", err
+		}
 	}
 	ip := Address(device.Name)
 	if ip == "" {
 		return "", fmt.Errorf("no saved IP for %s\nPlug in USB and run: yada setup %s", device.Name, device.Name)
+	}
+	if serial, ok := Find(entries, device, WiFi); ok {
+		return serial, nil
 	}
 
 	target := ip + ":" + Port
@@ -125,7 +152,7 @@ func Connect(device config.Device) (string, error) {
 		device.Name, target, reason, device.Name)
 }
 
-func Serial(device config.Device) (string, error) {
+func Serial(c *config.Config, device config.Device) (string, error) {
 	entries, err := List()
 	if err != nil {
 		return "", err
@@ -133,7 +160,7 @@ func Serial(device config.Device) (string, error) {
 	if serial, ok := Find(entries, device, USB); ok {
 		return serial, nil
 	}
-	return Connect(device)
+	return Connect(c, device)
 }
 
 func WiFiEnabled(serial string) bool {
@@ -143,19 +170,26 @@ func WiFiEnabled(serial string) bool {
 
 var ipv4 = regexp.MustCompile(`inet (\d+(?:\.\d+){3})/`)
 
-func Setup(device config.Device) (string, error) {
+func USBAddress(device config.Device) (serial, ip string, err error) {
 	entries, err := List()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	serial, ok := Find(entries, device, USB)
 	if !ok {
-		return "", fmt.Errorf("%s not found on USB\nCheck the cable, USB debugging, and the prompt on its screen.", device.Name)
+		return "", "", fmt.Errorf("%s not found on USB\nCheck the cable, USB debugging, and the prompt on its screen.", device.Name)
 	}
 	output, err := Run(serial, "shell", "ip -4 -o addr show wlan0")
 	match := ipv4.FindStringSubmatch(output)
 	if err != nil || match == nil {
-		return "", fmt.Errorf("%s has no Wi-Fi address. Is its Wi-Fi on?", device.Name)
+		return "", "", fmt.Errorf("%s has no Wi-Fi address. Is its Wi-Fi on?", device.Name)
+	}
+	return serial, match[1], nil
+}
+
+func Setup(c *config.Config, device config.Device, serial, ip string) (string, error) {
+	if err := requireTrust(c, device.Name, ip); err != nil {
+		return "", err
 	}
 	if _, err := Run(serial, "tcpip", Port); err != nil {
 		return "", fmt.Errorf("couldn't enable Wi-Fi ADB on %s\n%w", device.Name, err)
@@ -163,12 +197,12 @@ func Setup(device config.Device) (string, error) {
 	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(addressFile(device.Name), []byte(match[1]+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(addressFile(device.Name), []byte(ip+"\n"), 0o644); err != nil {
 		return "", err
 	}
 	time.Sleep(time.Second)
 	if _, err := Run(serial, "wait-for-device"); err != nil {
 		return "", err
 	}
-	return Connect(device)
+	return Connect(c, device)
 }

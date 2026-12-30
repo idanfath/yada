@@ -62,3 +62,17 @@ func TestBrokenLine(t *testing.T) {
 		t.Error("a line with three fields must be refused")
 	}
 }
+
+func TestTrust(t *testing.T) {
+	c, err := load(t, sample+"@wifi  Home 5G \n")
+	if err != nil || !c.Trusts("Home 5G") || c.Trusts("Home") {
+		t.Fatalf("got %q, %v", c.Networks, err)
+	}
+	if err := c.Trust("Café"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(c.Path)
+	if err != nil || !again.Trusts("Café") || !again.Trusts("Home 5G") || len(again.Devices) != 2 {
+		t.Fatalf("got %+v, %v", again, err)
+	}
+}

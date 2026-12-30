@@ -3,6 +3,7 @@ package control
 import (
 	"bufio"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,34 +14,8 @@ import (
 
 	"yada/internal/adb"
 	"yada/internal/config"
+	"yada/internal/protocol"
 )
-
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == HelperCommand || os.Args[1] == ServeCommand) {
-		run := Serve
-		if os.Args[1] == HelperCommand {
-			run = func() error { return Helper(os.Args[2]) }
-		}
-		if err := run(); err != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
-
-type scriptedInput struct {
-	fakeInput
-	events chan []inputEvent
-}
-
-func (s *scriptedInput) read([]byte) ([]inputEvent, error) {
-	events, ok := <-s.events
-	if !ok {
-		return nil, io.EOF
-	}
-	return events, nil
-}
 
 type watcher struct {
 	lock  sync.Mutex
@@ -97,7 +72,7 @@ func TestOnDevices(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := connect(target)
+		p, err := connect(c, target)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,14 +83,13 @@ func TestOnDevices(t *testing.T) {
 		t.Fatal("needs two devices")
 	}
 
-	in := &scriptedInput{events: make(chan []inputEvent)}
-	ctl := newController(devices, silent{}, &screen{})
-	ctl.addInput(in)
+	near, far := net.Pipe()
+	go io.Copy(io.Discard, far)
+	ctl := newController(c, devices, near, silent{}, &screen{})
 	finished := make(chan struct{})
 	go func() { ctl.loop(); close(finished) }()
-
-	do := func(events []inputEvent) {
-		in.events <- events
+	do := func(kind byte, payload ...byte) {
+		far.Write(append([]byte{kind}, payload...))
 		time.Sleep(400 * time.Millisecond)
 	}
 	typing := func(step string, want ...bool) {
@@ -123,7 +97,7 @@ func TestOnDevices(t *testing.T) {
 		for _, w := range watchers {
 			w.saw("")
 		}
-		do(press(42))
+		do(protocol.Events, press(42)...)
 		for i, w := range watchers {
 			if got := w.saw("SHIFT"); got != want[i] {
 				t.Errorf("%s: %s saw the key: %v, want %v", step, devices[i].Name, got, want[i])
@@ -132,30 +106,31 @@ func TestOnDevices(t *testing.T) {
 	}
 
 	time.Sleep(time.Second)
-	typing("start", true, false)
-	do(with(3))
-	typing("Right Ctrl + 2", false, true)
+	typing("on the PC", false, false)
+	do(protocol.Active, 1)
+	typing("first device", true, false)
+	do(protocol.Active, 2)
+	typing("second device", false, true)
 
 	setPCClipboard([]byte("yada-test"))
-	do(with(2))
+	do(protocol.Active, 1)
 	time.Sleep(300 * time.Millisecond)
-	typing("Right Ctrl + 1", true, false)
+	typing("back to the first device", true, false)
 	copied := make(chan string)
 	ctl.post(func() { copied <- string(devices[0].clipboard) })
 	if text := <-copied; text != "yada-test" {
 		t.Errorf("clipboard sent to the device: %q", text)
 	}
 
-	do(with(11))
-	typing("Right Ctrl + 0", false, false)
-	do(press(keyRightControl))
-	typing("tap", true, false)
+	do(protocol.PC)
+	typing("back to the PC", false, false)
+	do(protocol.Active, 1)
 
-	do(press(keyVolumeUp))
+	do(protocol.Events, press(115)...)
 	if !watchers[0].saw("VOLUMEUP") {
 		t.Error("volume key did not arrive")
 	}
-	do(press(114))
+	do(protocol.Events, press(114)...)
 
 	old := make(chan *phone)
 	ctl.post(func() { old <- devices[1].phone })
@@ -164,10 +139,10 @@ func TestOnDevices(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	typing("second device lost", true, false)
 	time.Sleep(4 * time.Second)
-	do(with(3))
+	do(protocol.Active, 2)
 	typing("second device back", false, true)
 
-	do(with(keyQ))
+	do(protocol.Shortcut, keyQ, 0)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
@@ -176,31 +151,4 @@ func TestOnDevices(t *testing.T) {
 	start := time.Now()
 	ctl.close()
 	t.Logf("closed in %v", time.Since(start))
-}
-
-func TestRealInputs(t *testing.T) {
-	if os.Getenv("YADA_TEST_INPUTS") == "" {
-		t.Skip("set YADA_TEST_INPUTS=1 to test the sudo helper")
-	}
-	helper, err := startHelper()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer helper.Close()
-	for {
-		in, err := receiveInput(helper)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if in == nil {
-			return
-		}
-		_, held := in.held()
-		grabbed, freed := in.grab(true), in.grab(false)
-		t.Logf("%s: held %v, grab %v, ungrab %v", in.name, held, grabbed, freed)
-		if held != nil || grabbed != nil || freed != nil {
-			t.Error("the device can't be used")
-		}
-		in.close()
-	}
 }

@@ -1,55 +1,169 @@
-# yada
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" width="360" alt="yada, yet another device app">
+  </picture>
+</p>
 
-Yet another device app. It connects to Android devices over USB or Wi-Fi and uses them from a Linux PC, with adb and scrcpy underneath.
+<p align="center">
+  Use your Android phone and tablet from a Linux PC, over USB or Wi-Fi.<br>
+  One keyboard and mouse for all of them, their screens in windows, their cameras as webcams.
+</p>
 
-```
-yada setup tab                       once, over USB
-yada connect                         later, over Wi-Fi
-yada control tab,fold                PC keyboard + mouse on the devices, no window
-yada mirror fold --fast              the screen in a window
-yada webcam tab --front --mic        camera and microphone in PC apps
-```
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#config">Config</a> ·
+  <a href="#how-control-works">How it works</a> ·
+  <a href="#security">Security</a>
+</p>
 
-`yada help` lists every command.
+<p align="center">
+  <img src="assets/terminal.png" width="700" alt="yada connect and yada control in a terminal">
+</p>
+
+## What it does
+
+- **Control without a window.** Tap Right Ctrl and the PC's keyboard and mouse move to the tablet. Tap it again and they are back. Copied text follows.
+- **Several devices at once.** `tab,fold` works in every command that opens something, and each device can have its own options.
+- **Phone camera as a webcam.** The camera and microphone show up in PC apps. The virtual webcam exists only while you use it.
+- **Your own flags.** Define `--fast` once per device in the config and use it anywhere.
+- **Trusted networks.** yada reaches devices over Wi-Fi only on networks you said yes to.
+
+While you control a device, a small label in the corner says which one:
+
+<p align="center">
+  <img src="assets/indicator.gif" width="480" alt="The label changes from tab to fold, then shows a lost and restored connection">
+</p>
 
 ## Install
 
-```
+```sh
 ./install.sh
 ```
 
-It needs Go, gcc, adb, xclip, pw-loopback, and scrcpy. The webcam also needs v4l2loopback. The label on screen needs GTK 3 for Python.
+It builds yada, installs it to `~/.local/bin`, and asks for your password once to install a small [system service](#security). Run it again to update.
 
-Two scrcpy versions are in use:
+| Needs | For |
+|---|---|
+| Go, gcc | building |
+| adb, NetworkManager, xclip | connecting, trusted networks, clipboard |
+| scrcpy 3.3.4 from apt | `control`, `use`, `webcam`, `mic` |
+| a newer scrcpy in `PATH`, optional | `mirror`, `camera`. 5.x adds Right Ctrl + Q to quit |
+| v4l2loopback | `webcam` |
+| PipeWire (`pw-loopback`) | `mic` |
+| GTK 3 for Python | the label on screen |
 
-| Version | Used by | Reason |
-|---|---|---|
-| 3.3.4 from apt, `/usr/bin/scrcpy` | `use`, `webcam`, `mic`, `control` | `shim/grab.c` and `PULSE_SINK` only work with its shared SDL2. `control` speaks the 3.3.4 protocol. |
-| The one in `PATH`, 5.2 here | `mirror`, `camera` | It has Right Ctrl + Q to quit. |
+## Quick start
 
-If apt updates scrcpy, change `serverVersion` in `internal/control/phone.go` and run the device test.
+1. Turn on USB debugging on the device and plug it in.
+2. Run `yada setup` to see its model, and add it to `~/.config/yada/devices`:
+   ```
+   tab   23043RP34G
+   ```
+3. Run `yada setup tab`. It asks whether to trust the network you are on, then turns on Wi-Fi ADB.
+4. Unplug the cable and run `yada control tab`.
+
+After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab` again.
+
+## Commands
+
+| Command | |
+|---|---|
+| `yada setup [device]` | list devices on USB, or set one up for Wi-Fi |
+| `yada connect [device,...]` | reconnect over Wi-Fi |
+| `yada list` | show devices and how they are connected |
+| `yada control <device,...>` | keyboard and mouse on the devices, no window |
+| `yada use <devices> [args]` | mirror with the keyboard and mouse captured |
+| `yada mirror <devices> [args]` | show the screen |
+| `yada camera <devices> [args]` | show the camera, `--front` or `--back` |
+| `yada webcam <devices> [args]` | camera as a webcam, `--mic` adds the microphone |
+| `yada mic <devices> [args]` | microphone in PC apps |
+| `yada adb <device> <args...>` | run an adb command on the device |
+
+Args go to scrcpy and belong to the devices just before them:
+
+```sh
+yada mirror tab,fold --fast              # both
+yada webcam tab --front fold --back      # each its own
+```
+
+Fish completes commands, devices, and your own flags.
+
+### Keys in `control`
+
+| Keys | |
+|---|---|
+| Right Ctrl | switch between the PC and the last device |
+| Right Ctrl + 1, 2, ... | go to that device, in the order you typed them |
+| Right Ctrl + 0 | go to the PC |
+| Right Ctrl + H, B, S | Home, Back, Recents |
+| Right Ctrl + Q | quit |
 
 ## Config
 
-Devices, default args, and custom flags are in `~/.config/yada/devices`. `devices.example` explains the format.
+Everything is in `~/.config/yada/devices`:
 
-## Code
+```
+# name    model
+tab       23043RP34G
+fold      SM_F936*
 
-| Path | What it does |
+# devices  commands       flag     scrcpy args
+*          mirror,use     default  --window-max=1200x800
+tab        mirror,use     default  -b 4M --max-fps=45
+fold,tab   mirror,use     --fast   -m 1024 --no-audio
+
+# networks where yada may reach devices over Wi-Fi
+@wifi  Home 5G
+```
+
+`default` always applies. Other flags apply when you type them. `--window-max` is yada's own option and keeps the window within that size.
+
+## How `control` works
+
+```mermaid
+flowchart LR
+    K[Keyboard and mouse] --> S[yadad<br>system service]
+    S -->|only while a device is active| Y[yada control]
+    Y -->|adb| T[tab]
+    Y -->|adb| F[fold]
+    Y --> L[Label on screen]
+```
+
+`yadad` watches for Right Ctrl. When you switch to a device, it takes the keyboard and mouse away from the PC and passes their events to `yada`, which sends them to a scrcpy server on the device. The server creates a real keyboard and mouse there, so shortcuts work.
+
+The PC gets its keyboard and mouse back when you switch, when `yada` ends or crashes, and when it stops responding for 5 seconds. Touchpads always stay with the PC.
+
+## Security
+
+- **The service.** `yadad` runs as root because it reads input devices and loads the webcam module. systemd starts it on demand, only your user can talk to it, and it stops when idle. It sends nothing while you are on the PC, and only a real press of Right Ctrl starts sending. No program can start that by itself.
+- **Wi-Fi ADB.** The connection is not encrypted, and the PC does not verify the device. Another machine on the same network could read the traffic or pose as your device. That is why yada asks before it uses a network. Names can be copied, so this protects against using the wrong network by accident, not against a targeted attack. Over USB none of this applies.
+
+A trusted Wi-Fi is known by its NetworkManager name, and a wired network by its name and the address of its router.
+
+## Development
+
+| Path | |
 |---|---|
-| `cmd/yada` | commands, help, tab completion |
-| `internal/config` | reads the config, expands custom flags |
-| `internal/adb` | finds devices, connects over USB and Wi-Fi |
+| `cmd/yada`, `cmd/yadad` | the command and the service |
+| `internal/config`, `internal/network`, `internal/adb` | config, trusted networks, connections |
 | `internal/scrcpy` | `mirror`, `use`, `camera`, `webcam`, `mic` |
-| `internal/control` | keyboard and mouse without a window |
-| `internal/indicator` | the label on screen, in Python because GTK draws it |
-| `internal/ui` | colors, tables, progress |
+| `internal/control`, `internal/daemon`, `internal/protocol` | `control`, the service, and what they say to each other |
+| `internal/indicator` | the label, in Python because GTK draws it |
 | `shim/grab.c` | loaded into scrcpy by `use`, so Alt+Tab and Super reach the device |
 
-## Notes
+```sh
+go test -race ./...
+YADA_TEST_DEVICES=tab,fold go test -count=1 -run OnDevices ./internal/control
+```
 
-- **Control.** A helper runs through sudo, opens the input devices, and passes them to the normal process, which then grabs them. The kernel gives them back when that process ends for any reason. A watchdog ends it after 5 seconds without a response. Touchpads stay with the PC.
-- **Webcam with microphone.** Both scrcpy servers use the same file on the device, so the microphone starts only after the webcam's server has loaded and deleted it.
-- **Wi-Fi ADB.** `setup` uses `adb tcpip 5555`, which is not encrypted. The device only accepts PCs it has allowed, but someone on the same network can read the traffic. The PC does not verify the device either, so another machine that takes over its IP address could pose as it and receive what you type and the clipboard. Use it on networks you trust. Android's encrypted wireless debugging needs a pairing code and changes its port.
+The second one types on two real devices.
 
-The bash and Python version that came before this is at the git tag `phone-bash`.
+- `use`, `webcam`, and `mic` stay on scrcpy 3.3.4 because `shim/grab.c` and `PULSE_SINK` only work with its shared SDL2. `control` speaks the 3.3.4 protocol. If apt updates scrcpy, change `serverVersion` in `internal/control/phone.go` and run the device test.
+- Two scrcpy servers on one device share one file. `webcam --mic` starts the microphone only after the webcam's server has loaded and deleted it.
+- The bash and Python version from before is at the git tag `phone-bash`.
+
+## Credits
+
+[scrcpy](https://github.com/Genymobile/scrcpy) does the mirroring, and its server runs on the device in `control` too.
