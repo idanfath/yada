@@ -31,6 +31,8 @@ func usage(path string) string {
 			{"setup", "<device>", "enable Wi-Fi ADB over USB and trust the network"},
 			{"connect", "[device,...]", "reconnect without a cable, all devices if omitted"},
 			{"list", "", "show devices and how they are connected"},
+			{"wifi", "[add|remove]", "show, trust, or forget networks"},
+			{"encrypt", "[on|off]", "encrypt Wi-Fi connections (experimental)"},
 			{"adb", "<device> <args...>", "run any adb command on the device"},
 		}) +
 		section("Control", [][]string{
@@ -81,6 +83,10 @@ func run(ctx context.Context, args []string) error {
 		return connect(c, args)
 	case "list":
 		return list(c)
+	case "wifi":
+		return wifi(c, args)
+	case "encrypt":
+		return encrypt(c, args)
 	case "adb":
 		return runADB(c, args)
 	case "control":

@@ -119,8 +119,8 @@ func Address(name string) string { return saved(name, "ip") }
 type UntrustedError struct{ Network, Device string }
 
 func (e UntrustedError) Error() string {
-	return fmt.Sprintf("the network \"%s\" is not trusted, so %s only works over USB here\nPlug in USB and run: yada setup %s",
-		e.Network, e.Device, e.Device)
+	return fmt.Sprintf("the network \"%s\" is not trusted, so %s only works over USB here\nTo trust it, run: yada wifi add",
+		e.Network, e.Device)
 }
 
 func requireTrust(c *config.Config, device, ip string) error {
@@ -145,11 +145,7 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 	}
 	target := ip + ":" + Port
 	if err := requireTrust(c, device.Name, ip); err != nil {
-		for _, e := range entries {
-			if e.Serial == target || e.Kind == WiFi && device.Matches(e.Model) {
-				exec.Command("adb", "disconnect", e.Serial).Run()
-			}
-		}
+		drop(entries, device, target)
 		return "", err
 	}
 	if c.Encrypt {
@@ -173,6 +169,32 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 		}
 	}
 	return target, nil
+}
+
+func drop(entries []Entry, device config.Device, target string) bool {
+	dropped := false
+	for _, e := range entries {
+		if e.Serial == target || e.Kind == WiFi && device.Matches(e.Model) {
+			exec.Command("adb", "disconnect", e.Serial).Run()
+			dropped = true
+		}
+	}
+	return dropped
+}
+
+func DropUntrusted(c *config.Config) ([]string, error) {
+	entries, err := List()
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	for _, device := range c.Devices {
+		ip := Address(device.Name)
+		if ip != "" && requireTrust(c, device.Name, ip) != nil && drop(entries, device, ip+":"+Port) {
+			dropped = append(dropped, device.Name)
+		}
+	}
+	return dropped, nil
 }
 
 func dial(device config.Device, target string) error {

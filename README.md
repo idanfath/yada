@@ -73,6 +73,9 @@ After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab`
 | `yada setup [device]` | list devices on USB, or set one up for Wi-Fi |
 | `yada connect [device,...]` | reconnect over Wi-Fi |
 | `yada list` | show devices and how they are connected |
+| `yada wifi` | show trusted networks |
+| `yada wifi add`, `yada wifi remove` | trust the network you are on, or stop trusting one |
+| `yada encrypt [on\|off]` | encrypt Wi-Fi connections, [experimental](#encrypted-wi-fi) |
 | `yada control <device,...>` | keyboard and mouse on the devices, no window |
 | `yada use <devices> [args]` | mirror with the keyboard and mouse captured |
 | `yada mirror <devices> [args]` | show the screen |
@@ -122,13 +125,9 @@ fold,tab   mirror,use     --fast   -m 1024 --no-audio
 
 ### Encrypted Wi-Fi
 
-This is experimental and off by default. Turn it on with one line in the config, then run `yada setup` once per device over USB:
+This is experimental and off by default. To try it, connect your devices and run `yada encrypt on`. `yada encrypt off` goes back. It is the line `@encrypt on` in the config.
 
-```
-@encrypt on
-```
-
-yada then uses Android's wireless debugging, which encrypts the connection. `setup` turns it on. Tap Allow if the device asks. There is no pairing code, because the device already knows this PC from USB.
+yada then uses Android's wireless debugging, which encrypts the connection, and turns it on for connected devices. Tap Allow if the device asks. For a device that was not connected, run `yada setup`. There is no pairing code, because the device already knows this PC from USB.
 
 yada remembers the port. If the port or the IP changed, it looks for the device on the network, or asks it over the old connection. When nothing works, it falls back to the unencrypted connection and says so. `yada list` shows which connections are encrypted.
 

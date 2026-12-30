@@ -77,7 +77,8 @@ func Load(file string) (*Config, error) {
 			if len(fields) == 1 {
 				return nil, fmt.Errorf("%s:%d: expected \"%s network name\"", file, number, networkField)
 			}
-			c.Networks = append(c.Networks, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines.Text()), networkField)))
+			name, _ := networkOf(lines.Text())
+			c.Networks = append(c.Networks, name)
 		case fields[0] == encryptField:
 			if len(fields) != 2 || fields[1] != "on" && fields[1] != "off" {
 				return nil, fmt.Errorf("%s:%d: expected \"%s on\" or \"%s off\"", file, number, encryptField, encryptField)
@@ -160,27 +161,3 @@ func (c *Config) Flags(device, command string) []string {
 }
 
 func (c *Config) Trusts(network string) bool { return slices.Contains(c.Networks, network) }
-
-func (c *Config) Trust(network string) error {
-	data, err := os.ReadFile(c.Path)
-	if err != nil {
-		return err
-	}
-	line := networkField + "  " + network + "\n"
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		line = "\n" + line
-	}
-	if len(c.Networks) == 0 {
-		line = "\n# Networks where yada may reach devices over Wi-Fi\n" + line
-	}
-	f, err := os.OpenFile(c.Path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	if _, err = f.WriteString(line); err != nil {
-		f.Close()
-		return err
-	}
-	c.Networks = append(c.Networks, network)
-	return f.Close()
-}

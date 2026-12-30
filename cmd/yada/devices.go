@@ -96,13 +96,13 @@ func setUp(c *config.Config, device config.Device) error {
 		return err
 	}
 	if !c.Trusts(name) {
-		question := fmt.Sprintf("The network %s is not trusted yet. Reach your devices over it?", ui.Bold(name))
-		if !ui.Confirm(question) {
+		trusted, err := askTrust(c, name)
+		if err != nil {
+			return err
+		}
+		if !trusted {
 			fmt.Printf("  Not trusted. %s works over USB here.\n", device.Name)
 			return nil
-		}
-		if err := c.Trust(name); err != nil {
-			return err
 		}
 	}
 	pending := "setting up"

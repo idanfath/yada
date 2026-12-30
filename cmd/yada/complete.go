@@ -15,6 +15,8 @@ var descriptions = [][2]string{
 	{"setup", "Enable Wi-Fi ADB over USB"},
 	{"connect", "Reconnect without a cable"},
 	{"list", "Show devices and connections"},
+	{"wifi", "Trusted networks"},
+	{"encrypt", "Encrypted Wi-Fi, experimental"},
 	{"control", "PC keyboard and mouse, no window"},
 	{"use", "Mirror with the input captured"},
 	{"mirror", "Show the screen"},
@@ -40,6 +42,12 @@ func complete(c *config.Config, words []string) {
 	command, before, word := words[0], words[1:len(words)-1], words[len(words)-1]
 	isScrcpy := slices.Contains(scrcpy.Commands, command)
 	switch {
+	case command == "encrypt" && len(before) == 0:
+		fmt.Println("on\noff")
+	case command == "wifi" && len(before) == 0:
+		fmt.Println("add\tTrust the current network\nremove\tStop trusting a network")
+	case command == "wifi" && len(before) == 1 && before[0] == "remove":
+		fmt.Println(strings.Join(c.Networks, "\n"))
 	case isScrcpy && strings.HasPrefix(word, "-"):
 		completeFlags(c, command, before)
 	case isScrcpy, command == "control" && len(before) == 0, command == "connect" && len(before) == 0:

@@ -69,6 +69,16 @@ func enableSecure(name, serial string) {
 	}
 }
 
+func Encrypt(c *config.Config, device config.Device) (string, error) {
+	serial, err := Connect(c, device)
+	if err != nil || Encrypted(serial) {
+		return serial, err
+	}
+	saveID(device.Name, serial)
+	enableSecure(device.Name, serial)
+	return Connect(c, device)
+}
+
 func dialSecure(device config.Device, ip, port string) (string, bool) {
 	target := net.JoinHostPort(ip, port)
 	conn, err := net.DialTimeout("tcp", target, reachTime)

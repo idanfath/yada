@@ -11,5 +11,5 @@
 # *       mirror,use     default  --window-max=1200x800
 # tab     mirror,use     --fast   -m 1024 --no-audio
 
-# Encrypted Wi-Fi, experimental. Run `yada setup` again after turning it on.
+# Encrypted Wi-Fi, experimental. `yada encrypt on` adds this line.
 # @encrypt on
