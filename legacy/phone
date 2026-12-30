@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# Connect to and control Android devices over ADB. Run `phone help`.
+#
+# TODO: the command names are not final. control / mirror / use work well so far,
+# but might be merged or renamed, e.g. `phone tab` with a default mode per device.
+set -uo pipefail
+
+CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/phone/devices
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/phone   # <name>.ip: last known address
+GRAB=${XDG_DATA_HOME:-$HOME/.local/share}/phone/grab.so   # built from grab.c
+# Mostly the newer scrcpy from PATH (~/.local/opt/scrcpy-5.2), but use, mic
+# and webcam need apt's 3.3.4: grab.so and PULSE_SINK only work with its shared SDL2.
+SCRCPY_APT=/usr/bin/scrcpy
+PORT=5555
+
+usage() {
+    cat <<EOF
+phone setup                   list devices plugged in over USB
+phone setup <device>          USB plugged in: enable Wi-Fi ADB, save its IP, connect
+phone connect [device]        reconnect without a cable (all devices if omitted)
+phone list                    show devices and how they are connected
+phone control <device,...>    PC keyboard + mouse on the devices, no window (asks for sudo)
+phone adb <device> <args...>  run any adb command on the device
+
+phone mirror <devices> [args]   show the screen on the PC
+phone use <devices> [args]      mirror with the input captured, by the first device
+phone camera <devices> [args]   show the camera (--front, --back)
+phone webcam <devices> [args]   use the camera as a webcam in PC apps (--front, --back, --mic;
+                                asks for sudo once per boot)
+phone mic <devices> [args]      use the microphone in PC apps
+
+Args go to scrcpy and belong to the devices just before them:
+  phone mirror tab,fold --fast             both
+  phone webcam tab --front fold --back     each its own
+--window-max=1200x800 keeps the window within that size.
+Devices, default args and custom flags such as --fast: $CONFIG
+EOF
+}
+
+die() { echo "phone: $*" >&2; exit 1; }
+
+names() { awk '!/^[[:space:]]*(#|$)/ && NF == 2 {print $1}' "$CONFIG"; }
+
+# flag_args <device> <flag> [command]: scrcpy args the config sets for a flag
+flag_args() {
+    awk -v n="$1" -v f="$2" -v c="${3:-}" '!/^[[:space:]]*#/ && NF > 3 && ($1 == "*" || index("," $1 ",", "," n ",")) && $3 == f &&
+        (c == "" || $2 == "all" || index("," $2 ",", "," c ",")) {$1 = $2 = $3 = ""; print}' "$CONFIG" | xargs
+}
+
+# expand <device> [args]: fill ARGS with the defaults, then the args, replacing custom flags
+expand() {
+    local name=$1 arg found found_args; shift
+    read -ra ARGS <<<"$(flag_args "$name" default "$cmd")"
+    for arg in "$@"; do
+        found=
+        if [[ $arg == --* && -n $(flag_args "$name" "$arg") ]]; then
+            found=$(flag_args "$name" "$arg" "$cmd")
+            [[ -n $found ]] || die "$arg is not set for '$cmd' on $name (see $CONFIG)"
+        fi
+        if [[ -n $found ]]; then read -ra found_args <<<"$found"; ARGS+=("${found_args[@]}"); else ARGS+=("$arg"); fi
+    done
+}
+
+model_of() {
+    [[ -n ${1:-} ]] || die "which device? ($(names | paste -sd' '))"
+    local model
+    model=$(awk -v n="$1" '!/^[[:space:]]*#/ && $1 == n && NF == 2 {print $2; exit}' "$CONFIG")
+    [[ -n $model ]] || die "unknown device '$1' ($(names | paste -sd' '))"
+    echo "$model"
+}
+
+# find_serial <model> <usb|wifi>
+find_serial() {
+    local serial state rest kind
+    while read -r serial state rest; do
+        [[ $state == device && $rest =~ model:([^ ]+) ]] || continue
+        # shellcheck disable=SC2053  # the config may hold a glob
+        [[ ${BASH_REMATCH[1]} == $1 ]] || continue
+        kind=usb; [[ $serial == *:* || $serial == *._tcp* ]] && kind=wifi
+        [[ $kind == "$2" ]] && { echo "$serial"; return 0; }
+    done < <(adb devices -l)
+    return 1
+}
+
+# wifi_connect <name> <model>: prints the serial
+wifi_connect() {
+    local target out
+    find_serial "$2" wifi && return 0
+    [[ -s $STATE/$1.ip ]] || { echo "phone: no saved IP for $1. Plug in USB and run: phone setup $1" >&2; return 1; }
+    target=$(<"$STATE/$1.ip"):$PORT
+    adb disconnect "$target" >/dev/null 2>&1   # drop a stale offline entry
+    # adb connect can exit 0 on failure, so check the device list instead
+    out=$(timeout 6 adb connect "$target" 2>&1)
+    for _ in 1 2 3 4 5; do
+        find_serial "$2" wifi && return 0
+        sleep 0.3
+    done
+    echo "phone: can't reach $1 at $target (${out:-timed out})" >&2
+    echo "phone: rebooted or new IP? Plug in USB and run: phone setup $1" >&2
+    return 1
+}
+
+# USB wins when plugged in, otherwise Wi-Fi
+serial_for() { find_serial "$2" usb || wifi_connect "$1" "$2"; }
+
+# captured <serial> <name> [scrcpy args]: PC keyboard + mouse belong to the
+# device until Right Ctrl is pressed
+captured() {
+    # grab.so sends Alt+Tab and Super to the device (delete it to turn that off)
+    if [[ -n ${WAYLAND_DISPLAY:-} && -r $GRAB ]]; then
+        export SDL_VIDEODRIVER=wayland LD_PRELOAD=$GRAB
+    fi
+    exec "$SCRCPY_APT" -s "$1" --window-title="$2" --keyboard=uhid --mouse=uhid \
+        --mouse-bind=++++ --shortcut-mod=rctrl "${@:3}"
+}
+
+# Everything plugged in over USB, including devices missing from the config
+list_usb() {
+    local serial state rest model name n status found=0
+    while read -r serial state rest; do
+        [[ -z $serial || $serial == List || $serial == *:* || $serial == *._tcp* ]] && continue
+        found=1 name='?' model=$serial
+        [[ $rest =~ model:([^ ]+) ]] && model=${BASH_REMATCH[1]}
+        for n in $(names); do
+            # shellcheck disable=SC2053
+            [[ $model == $(model_of "$n") ]] && { name=$n; break; }
+        done
+        if [[ $state != device ]]; then status="$state (check the prompt on its screen)"
+        elif [[ $name == '?' ]]; then status="not in $CONFIG"
+        # ask the device: Wi-Fi ADB turns off when it reboots
+        elif [[ ! -s $STATE/$name.ip || $(adb -s "$serial" shell getprop service.adb.tcp.port </dev/null) != "$PORT" ]]; then
+            status="✗ not set up, run: phone setup $name"
+        elif find_serial "$model" wifi >/dev/null; then status="✓ set up, wifi connected"
+        else status="✓ set up, wifi not connected, run: phone connect $name"; fi
+        printf '%-8s %-14s %s\n' "$name" "$model" "$status"
+    done < <(adb devices -l)
+    [[ $found == 1 ]] || echo "nothing plugged in over USB"
+}
+
+# is_devices <word>: a known device, or several with commas
+is_devices() {
+    local names name
+    [[ -n $1 && $1 != -* ]] || return 1
+    IFS=, read -ra names <<<"$1"
+    for name in "${names[@]}"; do names | grep -qxF -- "$name" || return 1; done
+}
+
+# parse <device,...> [args] [<device,...> [args]]...: args belong to the devices
+# just before them. Fills DEVS; the args of DEVS[i] are ARGV[FROM[i]], COUNT[i] of them.
+parse() {
+    local word previous= names name i group=0   # group: the first device the next args are for
+    DEVS=() ARGV=() FROM=() COUNT=()
+    [[ -n ${1:-} ]] || model_of ""
+    for word in "$@"; do
+        if is_devices "$word"; then
+            IFS=, read -ra names <<<"$word"
+            group=${#DEVS[@]}
+            for name in "${names[@]}"; do
+                for i in "${DEVS[@]}"; do [[ $i != "$name" ]] || die "$name is listed twice"; done
+                DEVS+=("$name"); FROM+=("${#ARGV[@]}"); COUNT+=(0)
+            done
+        # a bare word is only fine as the value of an option, like -m 1024
+        elif [[ $word != -* && ($previous != -* || $previous == *=*) ]]; then
+            die "unknown device '$word' ($(names | paste -sd' '))"
+        else
+            ARGV+=("$word")
+            for ((i = group; i < ${#DEVS[@]}; i++)); do COUNT[i]=$((COUNT[i] + 1)); done
+        fi
+        previous=$word
+    done
+}
+
+# Background processes that end together with this script
+PIDS=()
+stop_together() { trap 'kill "${PIDS[@]}" 2>/dev/null' INT TERM HUP EXIT; }
+
+# One window per device. The first opens last, so it gets the focus (and with
+# use, the mouse).
+open_all() {
+    local i
+    stop_together
+    for ((i = ${#DEVS[@]} - 1; i >= 0; i--)); do
+        "$0" "$cmd" "${DEVS[i]}" "${ARGV[@]:FROM[i]:COUNT[i]}" & PIDS+=($!)
+        ((i > 0)) && sleep 1.5
+    done
+    wait; wait   # the second one is for windows still closing after Ctrl+C
+}
+
+# camera_args [args]: fill ARGS and MIC. The back camera unless told otherwise.
+camera_args() {
+    local arg facing=--camera-facing=back
+    ARGS=() MIC=
+    for arg in "$@"; do
+        case $arg in
+            --front | --back) facing=--camera-facing=${arg#--} ;;
+            --camera-id* | --camera-facing*) facing=; ARGS+=("$arg") ;;
+            --mic) [[ $cmd == webcam ]] || die "--mic only works with webcam"; MIC=1 ;;
+            --no-mic) MIC= ;;
+            *) ARGS+=("$arg") ;;
+        esac
+    done
+    ARGS=(--video-source=camera --no-audio --camera-size=1920x1080 ${facing:+"$facing"} "${ARGS[@]}")
+}
+
+# fit_window <serial>: turn --window-max=WxH in ARGS into the one side that makes the
+# window fit; scrcpy would add black bars if given both. The last size option wins.
+fit_window() {
+    local arg max= shape= keep=() out=()
+    for arg in "${ARGS[@]}"; do
+        case $arg in
+            --window-max=*)
+                max=${arg#*=}
+                [[ $max =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || die "use --window-max=WIDTHxHEIGHT, e.g. --window-max=1200x800"
+                for arg in "${out[@]}"; do [[ $arg == --window-width=* || $arg == --window-height=* ]] || keep+=("$arg"); done
+                out=("${keep[@]}") keep=()
+                continue ;;
+            --window-max) die "use --window-max=WIDTHxHEIGHT, e.g. --window-max=1200x800" ;;
+            --window-width=* | --window-height=*) max= ;;
+            --camera-size=*x* | --new-display=*x*) shape=${arg#*=}; shape=${shape%%/*} ;;
+        esac
+        out+=("$arg")
+    done
+    ARGS=("${out[@]}")
+    [[ -n $max && $cmd != mic ]] || return 0
+    [[ -n $shape ]] || shape=$(adb -s "$1" shell 'dumpsys window displays 2>/dev/null | grep -o "cur=[0-9]*x[0-9]*"' </dev/null | head -1)
+    shape=${shape#cur=}
+    [[ $shape =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || return 0   # unknown: let scrcpy decide
+    if ((${shape%x*} * ${max#*x} > ${shape#*x} * ${max%x*})); then ARGS+=("--window-width=${max%x*}")
+    else ARGS+=("--window-height=${max#*x}"); fi
+}
+
+# webcam_device <device>: its virtual webcam, the one other apps see
+webcam_device() {
+    local dir
+    for dir in /sys/devices/virtual/video4linux/video*; do
+        [[ -r $dir/name && $(<"$dir/name") == "Phone camera ($1)" ]] && { echo "/dev/${dir##*/}"; return 0; }
+    done
+    return 1
+}
+
+# Make sure DEVS have a virtual webcam (v4l2loopback). Adds one for every device in
+# the config, so sudo is needed only once per boot.
+add_webcams() {
+    local name missing= all labels
+    for name in "${DEVS[@]}"; do webcam_device "$name" >/dev/null || missing=1; done
+    [[ -n $missing ]] || return 0
+    if cat /sys/devices/virtual/video4linux/video*/name 2>/dev/null | grep -qv '^Phone camera'; then
+        die "another app's virtual webcam is loaded. Remove it first: sudo modprobe -r v4l2loopback"
+    fi
+    mapfile -t all < <(names)
+    labels=$(printf ',Phone camera (%s)' "${all[@]}")
+    # exclusive_caps: browsers ignore the device without it
+    # shellcheck disable=SC2016
+    sudo -p "Password, to add virtual webcams (once per boot): " \
+        sh -c 'modprobe -r v4l2loopback && exec modprobe v4l2loopback "$@"' sh "devices=${#all[@]}" \
+        "exclusive_caps=$(printf ',1%.0s' "${all[@]}" | cut -c2-)" "card_label=${labels:1}" ||
+        die "couldn't add the virtual webcams. Close apps that use them and try again."
+    for _ in {1..30}; do
+        name=$(webcam_device "${DEVS[-1]}") && [[ -w $name ]] && return 0
+        sleep 0.1
+    done
+    die "no access to the virtual webcam $name"
+}
+
+# webcam <device> [scrcpy args]
+webcam() {
+    local dev
+    dev=$(webcam_device "$1") || die "no virtual webcam for $1"
+    echo "Webcam in your apps: \"Phone camera ($1)\". Close the preview to stop."
+    # Same scrcpy as mic, and not at the same moment: both put their server in one file on the device
+    [[ -n $MIC ]] || exec "$SCRCPY_APT" --v4l2-sink="$dev" "${@:2}"
+    stop_together
+    "$SCRCPY_APT" --v4l2-sink="$dev" "${@:2}" & PIDS+=($!)
+    sleep 1.5
+    "$0" mic "$1" & PIDS+=($!)
+    wait "${PIDS[0]}"
+    kill "${PIDS[@]}" 2>/dev/null; wait
+}
+
+# mic <device> [scrcpy args]: a virtual microphone that exists while this runs;
+# scrcpy plays into it
+mic() {
+    local node="phone-mic-$1"
+    [[ " ${*:2} " != *" --webcam "* ]] || die "use: phone webcam $1 --mic"
+    stop_together
+    pw-loopback --capture-props="media.class=Audio/Sink node.name=$node-in node.description=\"Phone mic input ($1)\" priority.session=1" \
+        --playback-props="media.class=Audio/Source node.name=$node node.description=\"Phone mic ($1)\" priority.session=1" &
+    PIDS+=($!)
+    sleep 0.5
+    kill -0 "${PIDS[0]}" 2>/dev/null || die "couldn't add a virtual microphone"
+    echo "Microphone in your apps: \"Phone mic ($1)\". Ctrl+C to stop."
+    # apt's scrcpy: the SDL3 in 5.2 ignores PULSE_SINK and would play on the speakers
+    PULSE_SINK=$node-in SDL_AUDIODRIVER=pulseaudio "$SCRCPY_APT" --no-video --no-control --no-window \
+        --audio-source=mic "${@:2}" & PIDS+=($!)
+    wait "${PIDS[1]}"
+    kill "${PIDS[@]}" 2>/dev/null; wait
+}
+
+cmd_setup() {
+    [[ -n ${1:-} ]] || { list_usb; return; }
+    local model serial ip
+    model=$(model_of "${1:-}") || exit 1
+    serial=$(find_serial "$model" usb) ||
+        die "$1 not found on USB. Check the cable, USB debugging, and the prompt on its screen."
+    ip=$(adb -s "$serial" shell ip -4 -o addr show wlan0 | awk '{sub("/.*", "", $4); print $4; exit}')
+    [[ -n $ip ]] || die "$1 has no Wi-Fi address. Is its Wi-Fi on?"
+    adb -s "$serial" tcpip "$PORT" || die "couldn't enable Wi-Fi ADB on $1"
+    mkdir -p "$STATE" && echo "$ip" >"$STATE/$1.ip"
+    sleep 1   # adbd restarts on the device
+    adb -s "$serial" wait-for-device
+    wifi_connect "$1" "$model" >/dev/null || exit 1
+    echo "$1 connected at $ip:$PORT. You can unplug the cable."
+}
+
+cmd_connect() {
+    local name model serial failed=0 targets
+    if [[ -n ${1:-} ]]; then targets=("$1"); else mapfile -t targets < <(names); fi
+    for name in "${targets[@]}"; do
+        model=$(model_of "$name") || exit 1
+        if serial=$(wifi_connect "$name" "$model"); then echo "$name connected ($serial)"; else failed=1; fi
+    done
+    return $failed
+}
+
+cmd_list() {
+    local name model usb wifi
+    for name in $(names); do
+        model=$(model_of "$name")
+        usb=$(find_serial "$model" usb) && usb="usb $usb"
+        wifi=$(find_serial "$model" wifi) && wifi="wifi $wifi"
+        [[ -n $usb$wifi ]] || usb="not connected"
+        printf '%-8s %s\n' "$name" "$usb${usb:+${wifi:+, }}$wifi"
+    done
+}
+
+[[ -r $CONFIG ]] || die "missing $CONFIG"
+cmd=${1:-help}; [[ $# -gt 0 ]] && shift
+case $cmd in
+    setup) cmd_setup "$@" ;;
+    connect) cmd_connect "$@" ;;
+    list) cmd_list ;;
+    control) # no window; see control.py
+        [[ -n ${1:-} && $1 != -* ]] || die "which devices? e.g. phone control $(names | paste -sd,)"
+        [[ $# == 1 ]] || die "separate devices with a comma, e.g. phone control $(names | paste -sd,)"
+        IFS=, read -ra targets <<<"$1"
+        for name in "${targets[@]}"; do model_of "$name" >/dev/null || exit 1; done
+        exec /usr/bin/python3 -I "${GRAB%/*}/control.py" "$@" ;;
+    serial | adb)   # serial: used by control.py to reconnect
+        model=$(model_of "${1:-}") || exit 1
+        serial=$(serial_for "$1" "$model") || exit 1
+        [[ $cmd == adb ]] && exec adb -s "$serial" "${@:2}"
+        echo "$serial" ;;
+    mirror | use | camera | webcam | mic)
+        parse "$@"
+        [[ $cmd == webcam ]] && add_webcams
+        ((${#DEVS[@]} == 1)) || { open_all; exit; }
+        name=${DEVS[0]}
+        model=$(model_of "$name") || exit 1
+        expand "$name" "${ARGV[@]}"
+        [[ $cmd != camera && $cmd != webcam ]] || camera_args "${ARGS[@]}"
+        serial=$(serial_for "$name" "$model") || exit 1
+        fit_window "$serial"
+        case $cmd in
+            mirror) exec scrcpy -s "$serial" --window-title="$name" --shortcut-mod=rctrl "${ARGS[@]}" ;;
+            use) captured "$serial" "$name" "${ARGS[@]}" ;;
+            camera) exec scrcpy -s "$serial" --window-title="$name camera" "${ARGS[@]}" ;;
+            webcam) webcam "$name" -s "$serial" --window-title="$name camera" "${ARGS[@]}" ;;
+            mic) mic "$name" -s "$serial" "${ARGS[@]}" ;;
+        esac ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

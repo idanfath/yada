@@ -1,0 +1,16 @@
+# Devices
+# name    model (as shown by `phone setup`, * allowed)
+tab       23043RP34G
+fold      SM_F936*
+
+# Scrcpy args. "default" is always applied, --names only when you type them.
+# device    fold,tab (comma, no spaces) or * = every device
+# commands  mirror,use,camera,webcam,mic (comma, no spaces) or all
+# args      see `scrcpy --help`, no quotes
+#
+# device  commands          flag     args
+*         mirror,use        default  --window-max=1200x800
+*         webcam,camera     default  --camera-size=1280x720 --window-max=600x500
+*         mirror,use        default  --video-codec-options=vendor.qti-ext-enc-low-latency.enable=1
+tab       mirror,use        default  -b 4M --max-fps=45
+fold,tab  mirror,use        --fast   -m 1024 --no-audio
