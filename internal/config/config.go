@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-const networkField = "@wifi"
+const (
+	networkField = "@wifi"
+	encryptField = "@encrypt"
+)
 
 type Device struct {
 	Name  string
@@ -41,6 +44,7 @@ type Config struct {
 	Path     string
 	Devices  []Device
 	Networks []string
+	Encrypt  bool
 	rules    []rule
 }
 
@@ -74,6 +78,11 @@ func Load(file string) (*Config, error) {
 				return nil, fmt.Errorf("%s:%d: expected \"%s network name\"", file, number, networkField)
 			}
 			c.Networks = append(c.Networks, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines.Text()), networkField)))
+		case fields[0] == encryptField:
+			if len(fields) != 2 || fields[1] != "on" && fields[1] != "off" {
+				return nil, fmt.Errorf("%s:%d: expected \"%s on\" or \"%s off\"", file, number, encryptField, encryptField)
+			}
+			c.Encrypt = fields[1] == "on"
 		case len(fields) == 2:
 			c.Devices = append(c.Devices, Device{Name: fields[0], Model: fields[1]})
 		case len(fields) > 3:

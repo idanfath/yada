@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"yada/internal/adb"
 	"yada/internal/config"
 	"yada/internal/indicator"
 	"yada/internal/protocol"
@@ -35,6 +36,9 @@ func Run(ctx context.Context, cfg *config.Config, targets []config.Device) error
 			return "", err
 		}
 		d.phone = p
+		if adb.FellBack(cfg, p.serial) {
+			return "ready" + ui.Yellow(", "+adb.FallbackNotice), nil
+		}
 		return "ready", nil
 	})
 	alive()

@@ -445,6 +445,9 @@ func (c *controller) reconnected(d *device, p *phone) {
 	c.listen(d, p)
 	c.sendConnected()
 	c.screen.log(ui.Green("✓") + " " + d.Name + " connected")
+	if adb.FellBack(c.config, p.serial) {
+		c.screen.log(ui.Yellow(d.Name + ": " + adb.FallbackNotice))
+	}
 	if !c.onDevice {
 		c.label.Show(d.color, d.Name+" connected", messageTime, false)
 	}

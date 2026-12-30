@@ -22,8 +22,12 @@ func list(c *config.Config) error {
 	for _, device := range c.Devices {
 		name := ui.Bold(device.Name)
 		for _, kind := range []adb.Kind{adb.USB, adb.WiFi} {
-			if serial, ok := adb.Find(entries, device, kind); ok {
-				rows = append(rows, []string{name, ui.Green("●") + " " + string(kind), ui.Dim(serial)})
+			for _, serial := range adb.FindAll(entries, device, kind) {
+				text := string(kind)
+				if adb.Encrypted(serial) {
+					text += ", encrypted"
+				}
+				rows = append(rows, []string{name, ui.Green("●") + " " + text, ui.Dim(serial)})
 				name = ""
 			}
 		}
@@ -46,8 +50,18 @@ func connect(c *config.Config, args []string) error {
 	}
 	return each(targets, "connecting", func(device config.Device) (string, error) {
 		serial, err := adb.Connect(c, device)
-		return "connected " + ui.Dim(serial), err
+		return "connected " + ui.Dim(serial) + security(c, serial), err
 	})
+}
+
+func security(c *config.Config, serial string) string {
+	switch {
+	case adb.Encrypted(serial):
+		return ", encrypted"
+	case adb.FellBack(c, serial):
+		return ui.Yellow(", " + adb.FallbackNotice)
+	}
+	return ""
 }
 
 func each(targets []config.Device, pending string, action func(config.Device) (string, error)) error {
@@ -91,9 +105,13 @@ func setUp(c *config.Config, device config.Device) error {
 			return err
 		}
 	}
-	return each([]config.Device{device}, "setting up", func(device config.Device) (string, error) {
+	pending := "setting up"
+	if c.Encrypt {
+		pending += ", tap Allow if its screen asks about wireless debugging"
+	}
+	return each([]config.Device{device}, pending, func(device config.Device) (string, error) {
 		serial, err := adb.Setup(c, device, serial, ip)
-		return "connected at " + serial + ". You can unplug the cable.", err
+		return "connected at " + serial + security(c, serial) + ". You can unplug the cable.", err
 	})
 }
 

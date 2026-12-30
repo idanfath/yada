@@ -61,13 +61,22 @@ func List() ([]Entry, error) {
 	return parseList(string(out)), nil
 }
 
-func Find(entries []Entry, device config.Device, kind Kind) (string, bool) {
+func FindAll(entries []Entry, device config.Device, kind Kind) []string {
+	var serials []string
 	for _, e := range entries {
 		if e.State == "device" && e.Kind == kind && device.Matches(e.Model) {
-			return e.Serial, true
+			serials = append(serials, e.Serial)
 		}
 	}
-	return "", false
+	return serials
+}
+
+func Find(entries []Entry, device config.Device, kind Kind) (string, bool) {
+	serials := FindAll(entries, device, kind)
+	if len(serials) == 0 {
+		return "", false
+	}
+	return serials[0], true
 }
 
 func connected(entries []Entry, device config.Device, serial string) bool {
@@ -91,12 +100,21 @@ func Run(serial string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func addressFile(name string) string { return filepath.Join(config.StateDir(), name+".ip") }
+func stateFile(name, field string) string { return filepath.Join(config.StateDir(), name+"."+field) }
 
-func Address(name string) string {
-	ip, _ := os.ReadFile(addressFile(name))
-	return strings.TrimSpace(string(ip))
+func saved(name, field string) string {
+	value, _ := os.ReadFile(stateFile(name, field))
+	return strings.TrimSpace(string(value))
 }
+
+func save(name, field, value string) error {
+	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(stateFile(name, field), []byte(value+"\n"), 0o644)
+}
+
+func Address(name string) string { return saved(name, "ip") }
 
 type UntrustedError struct{ Network, Device string }
 
@@ -134,29 +152,51 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 		}
 		return "", err
 	}
-	if connected(entries, device, target) {
-		return target, nil
+	if c.Encrypt {
+		if serial, ok := connectSecure(c, device, ip, entries); ok {
+			return serial, nil
+		}
 	}
+	alreadyOpen := connected(entries, device, target)
+	if err := dial(device, target); err != nil {
+		return "", fmt.Errorf("can't reach %s at %s (%w)\nRebooted or new IP? Plug in USB and run: yada setup %s",
+			device.Name, target, err, device.Name)
+	}
+	if c.Encrypt {
+		if port, ok := securePort(target); ok {
+			if serial, ok := dialSecure(device, ip, port); ok {
+				if !alreadyOpen {
+					exec.Command("adb", "disconnect", target).Run()
+				}
+				return serial, nil
+			}
+		}
+	}
+	return target, nil
+}
 
+func dial(device config.Device, target string) error {
+	if entries, err := List(); err != nil || connected(entries, device, target) {
+		return err
+	}
 	exec.Command("adb", "disconnect", target).Run()
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, "adb", "connect", target).CombinedOutput()
 	for range 5 {
-		if entries, err = List(); err != nil {
-			return "", err
+		entries, err := List()
+		if err != nil {
+			return err
 		}
 		if connected(entries, device, target) {
-			return target, nil
+			return nil
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	reason := strings.TrimSpace(string(out))
-	if reason == "" {
-		reason = "timed out"
+	if reason := strings.TrimSpace(string(out)); reason != "" {
+		return errors.New(reason)
 	}
-	return "", fmt.Errorf("can't reach %s at %s (%s)\nRebooted or new IP? Plug in USB and run: yada setup %s",
-		device.Name, target, reason, device.Name)
+	return errors.New("timed out")
 }
 
 func Serial(c *config.Config, device config.Device) (string, error) {
@@ -201,15 +241,16 @@ func Setup(c *config.Config, device config.Device, serial, ip string) (string, e
 	if _, err := Run(serial, "tcpip", Port); err != nil {
 		return "", fmt.Errorf("couldn't enable Wi-Fi ADB on %s\n%w", device.Name, err)
 	}
-	if err := os.MkdirAll(config.StateDir(), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(addressFile(device.Name), []byte(ip+"\n"), 0o644); err != nil {
+	if err := save(device.Name, "ip", ip); err != nil {
 		return "", err
 	}
 	time.Sleep(time.Second)
 	if _, err := Run(serial, "wait-for-device"); err != nil {
 		return "", err
+	}
+	if c.Encrypt {
+		saveID(device.Name, serial)
+		enableSecure(device.Name, serial)
 	}
 	return Connect(c, device)
 }

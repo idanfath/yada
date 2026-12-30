@@ -101,6 +101,9 @@ func open(ctx context.Context, c *config.Config, command string, t Target) error
 	if err != nil {
 		return err
 	}
+	if adb.FellBack(c, serial) {
+		fmt.Fprintln(os.Stderr, ui.Yellow(name+": "+adb.FallbackNotice))
+	}
 	if command == "mic" {
 		return microphone(ctx, serial, name, args)
 	}

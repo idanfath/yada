@@ -64,7 +64,7 @@ It builds yada, installs it to `~/.local/bin`, and asks for your password once t
 3. Run `yada setup tab`. It asks whether to trust the network you are on, then turns on Wi-Fi ADB.
 4. Unplug the cable and run `yada control tab`.
 
-After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab` again.
+After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab` again. [Encrypted Wi-Fi](#encrypted-wi-fi) may come back by itself.
 
 ## Commands
 
@@ -120,6 +120,18 @@ fold,tab   mirror,use     --fast   -m 1024 --no-audio
 
 `default` always applies. Other flags apply when you type them. `--window-max` is yada's own option and keeps the window within that size.
 
+### Encrypted Wi-Fi
+
+This is experimental and off by default. Turn it on with one line in the config, then run `yada setup` once per device over USB:
+
+```
+@encrypt on
+```
+
+yada then uses Android's wireless debugging, which encrypts the connection. `setup` turns it on. Tap Allow if the device asks. There is no pairing code, because the device already knows this PC from USB.
+
+yada remembers the port. If the port or the IP changed, it looks for the device on the network, or asks it over the old connection. When nothing works, it falls back to the unencrypted connection and says so. `yada list` shows which connections are encrypted.
+
 ## How `control` works
 
 ```mermaid
@@ -138,7 +150,7 @@ The PC gets its keyboard and mouse back when you switch, when `yada` ends or cra
 ## Security
 
 - **The service.** `yadad` runs as root because it reads input devices and loads the webcam module. systemd starts it on demand, only your user can talk to it, and it stops when idle. It sends nothing while you are on the PC, and only a real press of Right Ctrl starts sending. No program can start that by itself.
-- **Wi-Fi ADB.** The connection is not encrypted, and the PC does not verify the device. Another machine on the same network could read the traffic or pose as your device. That is why yada asks before it uses a network. Names can be copied, so this protects against using the wrong network by accident, not against a targeted attack. Over USB none of this applies.
+- **Wi-Fi ADB.** The connection is not encrypted unless you turn on [encrypted Wi-Fi](#encrypted-wi-fi), and the PC never verifies the device. Another machine on the same network could read the traffic or pose as your device. Encryption only stops the reading. That is why yada asks before it uses a network. Names can be copied, so this protects against using the wrong network by accident, not against a targeted attack. Over USB none of this applies.
 
 A trusted Wi-Fi is known by its NetworkManager name, and a wired network by its name and the address of its router.
 
@@ -161,6 +173,7 @@ YADA_TEST_DEVICES=tab,fold go test -count=1 -run OnDevices ./internal/control
 The second one types on two real devices.
 
 - `use`, `webcam`, and `mic` stay on scrcpy 3.3.4 because `shim/grab.c` and `PULSE_SINK` only work with its shared SDL2. `control` speaks the 3.3.4 protocol. If apt updates scrcpy, change `serverVersion` in `internal/control/phone.go` and run the device test.
+- A device with its screen off may not answer when yada looks for it on the network, but the connection still works. That is why yada remembers the port. adb from Ubuntu can't look for devices, so yada does it itself.
 - Two scrcpy servers on one device share one file. `webcam --mic` starts the microphone only after the webcam's server has loaded and deleted it.
 - The Xiaomi Pad 6 sometimes stops its video encoder just after the camera starts, with `CVP metadata not available` in logcat. `camera` and `webcam` start again when the connection drops in the first 10 seconds, up to three tries.
 - The bash and Python version from before is at the git tag `phone-bash`.

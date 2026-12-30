@@ -47,6 +47,20 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+func TestEncrypt(t *testing.T) {
+	for text, want := range map[string]bool{"": false, "@encrypt off\n": false, "@encrypt  on\n": true} {
+		c, err := load(t, sample+text)
+		if err != nil || c.Encrypt != want || len(c.Devices) != 2 {
+			t.Errorf("%q: got %v, %v", text, c, err)
+		}
+	}
+	for _, text := range []string{"@encrypt\n", "@encrypt yes\n", "@encrypt on off\n"} {
+		if _, err := load(t, text); err == nil {
+			t.Errorf("%q must be refused", text)
+		}
+	}
+}
+
 func TestDevice(t *testing.T) {
 	c, _ := load(t, sample)
 	if d, err := c.Device("fold"); err != nil || !d.Matches("SM_F936B") || d.Matches("SM_G991B") {
