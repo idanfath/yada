@@ -160,4 +160,14 @@ func (c *Config) Flags(device, command string) []string {
 	return flags
 }
 
+type Rule struct{ Devices, Commands, Flag, Args string }
+
+func (c *Config) Rules() []Rule {
+	rules := make([]Rule, len(c.rules))
+	for i, r := range c.rules {
+		rules[i] = Rule{strings.Join(r.devices, ", "), strings.Join(r.commands, ", "), r.flag, strings.Join(r.args, " ")}
+	}
+	return rules
+}
+
 func (c *Config) Trusts(network string) bool { return slices.Contains(c.Networks, network) }

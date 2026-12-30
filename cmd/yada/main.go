@@ -15,6 +15,7 @@ import (
 	"yada/internal/config"
 	"yada/internal/control"
 	"yada/internal/scrcpy"
+	"yada/internal/tui"
 	"yada/internal/ui"
 )
 
@@ -26,6 +27,7 @@ func usage(path string) string {
 		return "\n" + ui.Bold(title) + "\n" + ui.Table(rows)
 	}
 	return ui.Logo() +
+		"\n  Run " + ui.Bold("yada") + " without a command for the menu\n" +
 		section("Connect", [][]string{
 			{"setup", "", "list devices plugged in over USB"},
 			{"setup", "<device>", "enable Wi-Fi ADB over USB and trust the network"},
@@ -57,6 +59,13 @@ func usage(path string) string {
 func run(ctx context.Context, args []string) error {
 	path := config.DefaultPath()
 	command := "help"
+	if len(args) == 0 && ui.In && ui.Out {
+		c, err := config.Load(path)
+		if err != nil {
+			return err
+		}
+		return tui.Run(ctx, c)
+	}
 	if len(args) > 0 {
 		command, args = args[0], args[1:]
 	}

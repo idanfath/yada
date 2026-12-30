@@ -1,8 +1,11 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -63,6 +66,44 @@ func (c *Config) edit(change func(text string) string) error {
 		return err
 	}
 	return os.Rename(temporary.Name(), file)
+}
+
+var (
+	deviceName  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,20}$`)
+	deviceModel = regexp.MustCompile(`^[^\s#@]\S*$`)
+)
+
+func (c *Config) AddDevice(name, model string) error {
+	switch {
+	case !deviceName.MatchString(name):
+		return errors.New("use up to 20 letters, digits, - and _")
+	case slices.Contains(c.Names(), name):
+		return fmt.Errorf("%s is already taken", name)
+	case !deviceModel.MatchString(model):
+		return fmt.Errorf("can't use the model '%s'", model)
+	}
+	line := name + "  " + model + "\n"
+	err := c.edit(func(text string) string {
+		lines := slices.Collect(strings.Lines(text))
+		last := -1
+		for i, l := range lines {
+			fields := strings.Fields(l)
+			if len(fields) == 2 && !strings.HasPrefix(fields[0], "#") && !strings.HasPrefix(fields[0], "@") {
+				last = i
+			}
+		}
+		if last < 0 {
+			return appendLine(text, "", strings.TrimSuffix(line, "\n"))
+		}
+		if !strings.HasSuffix(lines[last], "\n") {
+			lines[last] += "\n"
+		}
+		return strings.Join(slices.Insert(lines, last+1, line), "")
+	})
+	if err == nil {
+		c.Devices = append(c.Devices, Device{Name: name, Model: model})
+	}
+	return err
 }
 
 func (c *Config) Trust(network string) error {

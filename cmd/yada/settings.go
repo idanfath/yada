@@ -8,7 +8,6 @@ import (
 
 	"yada/internal/adb"
 	"yada/internal/config"
-	"yada/internal/network"
 	"yada/internal/ui"
 )
 
@@ -40,15 +39,6 @@ func encrypt(c *config.Config, args []string) error {
 	})
 }
 
-func currentNetwork(c *config.Config) (string, error) {
-	for _, device := range c.Devices {
-		if ip := adb.Address(device.Name); ip != "" {
-			return network.To(ip)
-		}
-	}
-	return network.To("1.1.1.1")
-}
-
 func wifi(c *config.Config, args []string) error {
 	if len(args) == 0 {
 		return listNetworks(c)
@@ -66,7 +56,7 @@ func wifi(c *config.Config, args []string) error {
 }
 
 func listNetworks(c *config.Config) error {
-	current, err := currentNetwork(c)
+	current, err := adb.CurrentNetwork(c)
 	var rows [][]string
 	for _, name := range c.Networks {
 		mark, note := ui.Dim("○"), ""
@@ -96,7 +86,7 @@ func askTrust(c *config.Config, name string) (bool, error) {
 }
 
 func addNetwork(c *config.Config) error {
-	name, err := currentNetwork(c)
+	name, err := adb.CurrentNetwork(c)
 	if err != nil {
 		return err
 	}

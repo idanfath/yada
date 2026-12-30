@@ -19,6 +19,9 @@ func TestEdit(t *testing.T) {
 		{"on", "tab x\n", "tab x\n\n# Encrypted Wi-Fi, experimental\n@encrypt on\n", func(c *Config) error { return c.SetEncrypt(true) }},
 		{"on again", "@encrypt off\ntab x\n@encrypt off\n", "@encrypt on\ntab x\n", func(c *Config) error { return c.SetEncrypt(true) }},
 		{"off", "@encrypt on\ntab x\n", "@encrypt off\ntab x\n", func(c *Config) error { return c.SetEncrypt(false) }},
+		{"first device", "# Devices\n", "# Devices\npixel  Pixel_8\n", func(c *Config) error { return c.AddDevice("pixel", "Pixel_8") }},
+		{"another device", "tab x\n@wifi A\n", "tab x\npixel  Pixel_8\n@wifi A\n", func(c *Config) error { return c.AddDevice("pixel", "Pixel_8") }},
+		{"device at the end", "tab x", "tab x\npixel  Pixel_8\n", func(c *Config) error { return c.AddDevice("pixel", "Pixel_8") }},
 		{"off without a line", "tab x\n", "tab x\n", func(c *Config) error { return c.SetEncrypt(false) }},
 	} {
 		c, err := load(t, test.before)
@@ -46,6 +49,18 @@ func TestEdit(t *testing.T) {
 		again, err := Load(file)
 		if err != nil || again.Encrypt != c.Encrypt || len(again.Networks) != len(c.Networks) {
 			t.Errorf("%s: loaded %v, %v, want %v", test.name, again, err, c)
+		}
+	}
+}
+
+func TestAddDeviceRefuses(t *testing.T) {
+	c, err := load(t, "tab x\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, device := range [][2]string{{"tab", "y"}, {"two words", "y"}, {"", "y"}, {"ok", "two words"}, {"ok", "#y"}, {"ok", ""}} {
+		if c.AddDevice(device[0], device[1]) == nil {
+			t.Errorf("%q must be refused", device)
 		}
 	}
 }

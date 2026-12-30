@@ -27,7 +27,7 @@ func Run(ctx context.Context, cfg *config.Config, targets []config.Device) error
 	names := make([]string, len(targets))
 	for i, t := range targets {
 		names[i] = t.Name
-		devices[i] = &device{Device: t, number: i + 1, color: colors[i%len(colors)]}
+		devices[i] = &device{Device: t, number: i + 1, color: ui.DeviceColor(slices.Index(cfg.Devices, t))}
 	}
 	ui.Tasks(names, "connecting", func(name string) (string, error) {
 		d := devices[slices.Index(names, name)]

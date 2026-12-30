@@ -88,6 +88,8 @@ func parseCamera(command string, args []string) (cameraOptions, error) {
 			rotation = value
 		case arg == "--flip":
 			flip = true
+		case arg == "--no-flip":
+			flip = false
 		case arg == "--mic" || arg == "--preview":
 			if command != "webcam" {
 				return o, fmt.Errorf("%s only works with webcam", arg)

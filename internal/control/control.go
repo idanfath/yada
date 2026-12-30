@@ -24,8 +24,6 @@ const (
 	reconnectTime = 5 * time.Second
 )
 
-var colors = []string{"#5b8def", "#e08a4f", "#4fb286", "#b07fe0"}
-
 type label interface {
 	Show(color, text string, duration time.Duration, pulse bool)
 }

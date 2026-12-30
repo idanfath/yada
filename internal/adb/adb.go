@@ -116,6 +116,15 @@ func save(name, field, value string) error {
 
 func Address(name string) string { return saved(name, "ip") }
 
+func CurrentNetwork(c *config.Config) (string, error) {
+	for _, device := range c.Devices {
+		if ip := Address(device.Name); ip != "" {
+			return network.To(ip)
+		}
+	}
+	return network.To("1.1.1.1")
+}
+
 type UntrustedError struct{ Network, Device string }
 
 func (e UntrustedError) Error() string {

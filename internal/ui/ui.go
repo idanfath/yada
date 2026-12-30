@@ -35,6 +35,10 @@ func Green(text string) string  { return style("32", text) }
 func Yellow(text string) string { return style("33", text) }
 func Accent(text string) string { return style("36", text) }
 
+var deviceColors = []string{"#5b8def", "#e08a4f", "#4fb286", "#b07fe0"}
+
+func DeviceColor(position int) string { return deviceColors[max(0, position)%len(deviceColors)] }
+
 func Hex(color, text string) string {
 	var r, g, b int
 	if _, err := fmt.Sscanf(color, "#%02x%02x%02x", &r, &g, &b); err != nil {
@@ -87,5 +91,5 @@ func Fail(err error) {
 }
 
 func Logo() string {
-	return "\n  " + Hex("#5b8def", "●") + " " + Hex("#e08a4f", "●") + "  " + Bold("yada") + "  " + Dim("yet another device app") + "\n"
+	return "\n  " + Hex(DeviceColor(0), "●") + " " + Hex(DeviceColor(1), "●") + "  " + Bold("yada") + "  " + Dim("yet another device app") + "\n"
 }

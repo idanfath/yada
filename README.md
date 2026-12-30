@@ -68,6 +68,8 @@ After the device restarts, Wi-Fi ADB is off. Plug it in and run `yada setup tab`
 
 ## Commands
 
+Run `yada` for the [menu](#menu), or use the commands:
+
 | Command | |
 |---|---|
 | `yada setup [device]` | list devices on USB, or set one up for Wi-Fi |
@@ -97,11 +99,28 @@ Options for `camera` and `webcam`:
 |---|---|
 | `--front`, `--back` | which camera, back if omitted |
 | `--rotate=90`, `180`, `270` | turn the picture clockwise |
-| `--flip` | mirror the picture left to right |
+| `--flip`, `--no-flip` | mirror the picture left to right |
 | `--mic` | `webcam` only, add the microphone |
 | `--preview` | `webcam` only, show the picture on the PC. Closing it stops the webcam |
 
 Fish completes commands, devices, and your own flags.
+
+### Menu
+
+`yada` without a command opens a menu in the terminal. Devices go down, actions go across, and the options below belong to the selected cell. The mouse works too.
+
+| Keys | |
+|---|---|
+| arrows | pick a device and an action |
+| Enter | start it, or stop it if it runs |
+| Tab | change the options first |
+| Space | mark devices, Enter then starts the action on all of them |
+| r | reconnect devices that are offline |
+| l | output of everything that runs |
+| s | encryption, trusted networks, and devices |
+| q | quit, which stops everything started from the menu |
+
+Several things can run at once. Default args are shown in the settings, and `e` opens the config to change them.
 
 ### Keys in `control`
 
@@ -169,6 +188,7 @@ A trusted Wi-Fi is known by its NetworkManager name, and a wired network by its 
 |---|---|
 | `cmd/yada`, `cmd/yadad` | the command and the service |
 | `internal/config`, `internal/network`, `internal/adb` | config, trusted networks, connections |
+| `internal/tui` | the menu |
 | `internal/scrcpy` | `mirror`, `use`, `camera`, `webcam`, `mic` |
 | `internal/control`, `internal/daemon`, `internal/protocol` | `control`, the service, and what they say to each other |
 | `internal/indicator` | the label, in Python because GTK draws it |
@@ -183,7 +203,8 @@ The second one types on two real devices.
 
 - `use`, `webcam`, and `mic` stay on scrcpy 3.3.4 because `shim/grab.c` and `PULSE_SINK` only work with its shared SDL2. `control` speaks the 3.3.4 protocol. If apt updates scrcpy, change `serverVersion` in `internal/control/phone.go` and run the device test.
 - A device with its screen off may not answer when yada looks for it on the network, but the connection still works. That is why yada remembers the port. adb from Ubuntu can't look for devices, so yada does it itself.
-- Two scrcpy servers on one device share one file. `webcam --mic` starts the microphone only after the webcam's server has loaded and deleted it.
+- The menu runs every action as its own `yada` command, so an action behaves the same in both. It starts them from one thread that never ends, because Linux ends them when the thread that started them ends. That is how they stop even if the menu is killed.
+- Two scrcpy servers on one device share one file, so the menu waits 4 seconds between two starts on the same device. `webcam --mic` starts the microphone only after the webcam's server has loaded and deleted it.
 - The Xiaomi Pad 6 sometimes stops its video encoder just after the camera starts, with `CVP metadata not available` in logcat. `camera` and `webcam` start again when the connection drops in the first 10 seconds, up to three tries.
 - The bash and Python version from before is at the git tag `phone-bash`.
 
