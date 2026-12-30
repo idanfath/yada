@@ -1,0 +1,12 @@
+# Devices
+# name    model (as shown by `yada setup`, * allowed)
+# tab     23043RP34G
+
+# Scrcpy args. "default" is always applied, --names only when you type them.
+# device    fold,tab (comma, no spaces) or * = every device
+# commands  mirror,use,camera,webcam,mic (comma, no spaces) or all
+# args      see `scrcpy --help`, no quotes
+#
+# device  commands       flag     args
+# *       mirror,use     default  --window-max=1200x800
+# tab     mirror,use     --fast   -m 1024 --no-audio
