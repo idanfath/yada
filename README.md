@@ -50,6 +50,6 @@ Devices, default args, and custom flags are in `~/.config/yada/devices`. `device
 
 - **Control.** A helper runs through sudo, opens the input devices, and passes them to the normal process, which then grabs them. The kernel gives them back when that process ends for any reason. A watchdog ends it after 5 seconds without a response. Touchpads stay with the PC.
 - **Webcam with microphone.** Both scrcpy servers use the same file on the device, so the microphone starts only after the webcam's server has loaded and deleted it.
-- **Wi-Fi ADB.** `setup` uses `adb tcpip 5555`, which is not encrypted. The device only accepts PCs it has allowed, but someone on the same network can read the traffic. Use it on networks you trust. Android's encrypted wireless debugging needs a pairing code and changes its port.
+- **Wi-Fi ADB.** `setup` uses `adb tcpip 5555`, which is not encrypted. The device only accepts PCs it has allowed, but someone on the same network can read the traffic. The PC does not verify the device either, so another machine that takes over its IP address could pose as it and receive what you type and the clipboard. Use it on networks you trust. Android's encrypted wireless debugging needs a pairing code and changes its port.
 
 The bash and Python version that came before this is at the git tag `phone-bash`.
