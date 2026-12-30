@@ -127,7 +127,11 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 	}
 	target := ip + ":" + Port
 	if err := requireTrust(c, device.Name, ip); err != nil {
-		exec.Command("adb", "disconnect", target).Run()
+		for _, e := range entries {
+			if e.Serial == target || e.Kind == WiFi && device.Matches(e.Model) {
+				exec.Command("adb", "disconnect", e.Serial).Run()
+			}
+		}
 		return "", err
 	}
 	if connected(entries, device, target) {
