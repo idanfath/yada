@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -44,6 +45,9 @@ func To(ip string) (string, error) {
 	name := strings.TrimSpace(string(out))
 	if err != nil || name == "" {
 		return "", errors.New("can't tell which network this PC is on (" + device + ")")
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", errors.New("the name of this network has control characters, so it can't be trusted")
 	}
 	if _, err := os.Stat("/sys/class/net/" + device + "/wireless"); err == nil {
 		return name, nil

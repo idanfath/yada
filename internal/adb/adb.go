@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,12 @@ func Find(entries []Entry, device config.Device, kind Kind) (string, bool) {
 	return "", false
 }
 
+func connected(entries []Entry, device config.Device, serial string) bool {
+	return slices.ContainsFunc(entries, func(e Entry) bool {
+		return e.Serial == serial && e.State == "device" && device.Matches(e.Model)
+	})
+}
+
 func Run(serial string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -114,23 +121,19 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ip := Address(device.Name); ip != "" {
-		if err := requireTrust(c, device.Name, ip); err != nil {
-			if serial, ok := Find(entries, device, WiFi); ok {
-				exec.Command("adb", "disconnect", serial).Run()
-			}
-			return "", err
-		}
-	}
 	ip := Address(device.Name)
 	if ip == "" {
 		return "", fmt.Errorf("no saved IP for %s\nPlug in USB and run: yada setup %s", device.Name, device.Name)
 	}
-	if serial, ok := Find(entries, device, WiFi); ok {
-		return serial, nil
+	target := ip + ":" + Port
+	if err := requireTrust(c, device.Name, ip); err != nil {
+		exec.Command("adb", "disconnect", target).Run()
+		return "", err
+	}
+	if connected(entries, device, target) {
+		return target, nil
 	}
 
-	target := ip + ":" + Port
 	exec.Command("adb", "disconnect", target).Run()
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
@@ -139,8 +142,8 @@ func Connect(c *config.Config, device config.Device) (string, error) {
 		if entries, err = List(); err != nil {
 			return "", err
 		}
-		if serial, ok := Find(entries, device, WiFi); ok {
-			return serial, nil
+		if connected(entries, device, target) {
+			return target, nil
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
