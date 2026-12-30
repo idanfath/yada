@@ -128,7 +128,11 @@ func requireTrust(c *config.Config, device, ip string) error {
 	if err != nil {
 		return err
 	}
-	if !c.Trusts(name) {
+	current, err := config.Load(c.Path)
+	if err != nil {
+		return err
+	}
+	if !current.Trusts(name) {
 		return UntrustedError{name, device}
 	}
 	return nil

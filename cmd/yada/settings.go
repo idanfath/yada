@@ -30,8 +30,8 @@ func encrypt(c *config.Config, args []string) error {
 		return err
 	}
 	fmt.Printf("  Encrypted Wi-Fi is %s\n", ui.Bold(word))
+	fmt.Println("  " + ui.Dim("Commands that are already running keep their old connection until you restart them."))
 	if !c.Encrypt {
-		fmt.Println(ui.Dim("  Commands that are already running keep their connection."))
 		return nil
 	}
 	return each(c.Devices, "connecting, tap Allow if its screen asks about wireless debugging", func(device config.Device) (string, error) {

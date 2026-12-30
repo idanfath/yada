@@ -2,6 +2,7 @@ package adb
 
 import (
 	"net"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -70,13 +71,21 @@ func enableSecure(name, serial string) {
 }
 
 func Encrypt(c *config.Config, device config.Device) (string, error) {
-	serial, err := Connect(c, device)
-	if err != nil || Encrypted(serial) {
-		return serial, err
+	before, err := List()
+	if err != nil {
+		return "", err
 	}
-	saveID(device.Name, serial)
-	enableSecure(device.Name, serial)
-	return Connect(c, device)
+	plain, err := Connect(c, device)
+	if err != nil || Encrypted(plain) {
+		return plain, err
+	}
+	saveID(device.Name, plain)
+	enableSecure(device.Name, plain)
+	serial, err := Connect(c, device)
+	if err == nil && Encrypted(serial) && !connected(before, device, plain) {
+		exec.Command("adb", "disconnect", plain).Run()
+	}
+	return serial, err
 }
 
 func dialSecure(device config.Device, ip, port string) (string, bool) {
