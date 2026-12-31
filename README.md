@@ -100,7 +100,7 @@ Options for `camera` and `webcam`:
 | `--front`, `--back` | which camera, back if omitted |
 | `--rotate=90`, `180`, `270` | turn the picture clockwise |
 | `--flip`, `--no-flip` | mirror the picture left to right |
-| `--crop=square`, `4:3`, `9:16`, ... | cut the picture to this shape, from the middle |
+| `--crop=square`, `4:3`, `16:9`, `9:16`, ... | cut the picture to this shape, from the middle |
 | `--crop=WIDTH:HEIGHT:X:Y` | cut out these pixels, before any rotation |
 | `--zoom=1.5` | zoom into the middle, from 1 to 4 |
 | `--mic` | `webcam` only, add the microphone |

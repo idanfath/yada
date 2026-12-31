@@ -86,6 +86,8 @@ func TestParseCamera(t *testing.T) {
 		{"camera", []string{"--flip", "--rotate=90"}, "--capture-orientation=flip270", false, false},
 		{"camera", []string{"--rotate=90", "--rotate=0"}, "--capture-orientation=0", false, false},
 		{"camera", []string{"--crop=square"}, "--crop=1080:1080:420:0", false, false},
+		{"camera", []string{"--crop=16:9", "--camera-size=1280x720"}, "--crop=1280:720:0:0", false, false},
+		{"camera", []string{"--crop=16:9", "--rotate=90", "--camera-size=1280x720"}, "--crop=400:720:438:0", false, false},
 		{"camera", []string{"--crop=4:3", "--camera-size=1280x720"}, "--crop=960:720:160:0", false, false},
 		{"camera", []string{"--crop=9:16", "--rotate=90"}, "--crop=1920:1080:0:0", false, false},
 		{"camera", []string{"--crop=9:16", "--camera-size=1280x720"}, "--crop=400:720:438:0", false, false},

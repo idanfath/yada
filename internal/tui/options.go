@@ -51,7 +51,7 @@ func optionsFor(c *config.Config, at cell) []option {
 			{label: "Camera", choices: []choice{{"back", "--back"}, {"front", "--front"}}},
 			{label: "Rotate", choices: []choice{{"0", "--rotate=0"}, {"90", "--rotate=90"}, {"180", "--rotate=180"}, {"270", "--rotate=270"}}},
 			{label: "Flip", choices: []choice{{"off", "--no-flip"}, {"on", "--flip"}}},
-			{label: "Crop", choices: []choice{{"off", "--crop=off"}, {"square", "--crop=square"}, {"4:3", "--crop=4:3"}, {"9:16", "--crop=9:16"}}},
+			{label: "Crop", choices: []choice{{"off", "--crop=off"}, {"square", "--crop=square"}, {"4:3", "--crop=4:3"}, {"16:9", "--crop=16:9"}, {"9:16", "--crop=9:16"}}},
 			{label: "Zoom", choices: []choice{{"1", "--zoom=1"}, {"1.5", "--zoom=1.5"}, {"2", "--zoom=2"}, {"3", "--zoom=3"}}},
 		}
 		if at.action == "webcam" {
