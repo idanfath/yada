@@ -144,19 +144,6 @@ func TestRefusedGrabFreesEverything(t *testing.T) {
 	}
 }
 
-func TestModuleArguments(t *testing.T) {
-	got, err := moduleArguments([]string{"tab", "fold"})
-	want := []string{"v4l2loopback", "devices=2", "exclusive_caps=1,1", "card_label=Phone camera (tab),Phone camera (fold)"}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("got %q, %v", got, err)
-	}
-	for _, names := range [][]string{nil, {"a b"}, {"a,b"}, {"a\n"}, {`a" x=1`}, make([]string, 9)} {
-		if _, err := moduleArguments(names); err == nil {
-			t.Errorf("%q must be refused", names)
-		}
-	}
-}
-
 func TestRealInputs(t *testing.T) {
 	if os.Getenv("YADA_TEST_INPUTS") == "" {
 		t.Skip("set YADA_TEST_INPUTS=1 as root to grab and free the real keyboard")

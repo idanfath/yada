@@ -32,7 +32,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	s := &server{}
+	s := &server{webcams: webcams{driver: loopback{}}}
 	go s.exitWhenIdle()
 	for {
 		conn, err := listener.Accept()

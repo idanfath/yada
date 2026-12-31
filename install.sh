@@ -18,7 +18,7 @@ trap 'rm -rf "$build"' EXIT
 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$build/" ./cmd/yada ./cmd/yadad
 gcc -shared -fPIC -O2 -Wall -o "$build/grab.so" shim/grab.c -ldl
 sed "s/@USER@/$(id -un)/" system/yada.socket >"$build/yada.socket"
-cp system/yada.service "$build/"
+cp system/yada.service system/yada-webcam.service "$build/"
 
 mkdir -p "$bin" "$config/yada" "$config/fish/completions" "$data/yada"
 install -m 755 "$build/yada" "$bin/yada"
@@ -28,10 +28,11 @@ install -m 644 completions/yada.fish "$config/fish/completions/yada.fish"
 
 units=/etc/systemd/system
 if ! cmp -s "$build/yadad" /usr/local/libexec/yadad || ! cmp -s "$build/yada.socket" $units/yada.socket ||
-    ! cmp -s "$build/yada.service" $units/yada.service; then
+    ! cmp -s "$build/yada.service" $units/yada.service ||
+    ! cmp -s "$build/yada-webcam.service" $units/yada-webcam.service; then
     sudo -p "Password, to install the yada service: " sh -euc '
         install -D -o root -g root -m 755 "$1/yadad" /usr/local/libexec/yadad
-        install -o root -g root -m 644 "$1/yada.socket" "$1/yada.service" /etc/systemd/system/
+        install -o root -g root -m 644 "$1/yada.socket" "$1/yada.service" "$1/yada-webcam.service" /etc/systemd/system/
         systemctl daemon-reload
         systemctl stop yada.service
         systemctl enable yada.socket

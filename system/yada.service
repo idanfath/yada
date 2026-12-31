@@ -1,12 +1,15 @@
 [Unit]
 Description=yada, keyboard and webcam access
 Requires=yada.socket
+Wants=yada-webcam.service
+After=yada-webcam.service
 
 [Service]
 ExecStart=/usr/local/libexec/yadad
-CapabilityBoundingSet=CAP_SYS_MODULE
+CapabilityBoundingSet=
 DevicePolicy=closed
 DeviceAllow=char-input r
+DeviceAllow=/dev/v4l2loopback rw
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 NoNewPrivileges=yes
@@ -24,4 +27,4 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service @module
+SystemCallFilter=@system-service

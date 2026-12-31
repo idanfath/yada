@@ -50,7 +50,7 @@ It builds yada, installs it to `~/.local/bin`, and asks for your password once t
 | adb, NetworkManager, xclip | connecting, trusted networks, clipboard |
 | scrcpy 3.3.4 from apt | `control`, `use`, `webcam`, `mic` |
 | a newer scrcpy in `PATH`, optional | `mirror`, `camera`. 5.x adds Right Ctrl + Q to quit |
-| v4l2loopback | `webcam` |
+| v4l2loopback 0.13 or newer | `webcam` |
 | PipeWire (`pw-loopback`) | `mic` |
 | GTK 3 for Python | the label on screen |
 
@@ -183,7 +183,7 @@ The PC gets its keyboard and mouse back when you switch, when `yada` ends or cra
 
 ## Security
 
-- **The service.** `yadad` runs as root because it reads input devices and loads the webcam module. systemd starts it on demand, only your user can talk to it, and it stops when idle. It sends nothing while you are on the PC, and only a real press of Right Ctrl starts sending. No program can start that by itself.
+- **The service.** `yadad` runs as root because it reads input devices and adds virtual webcams. A separate unit loads the v4l2loopback module, so `yadad` itself cannot load kernel modules. It adds and removes only its own webcams, so other apps can use the module at the same time. systemd starts it on demand, only your user can talk to it, and it stops when idle. It sends nothing while you are on the PC, and only a real press of Right Ctrl starts sending. No program can start that by itself.
 - **Wi-Fi ADB.** The connection is not encrypted unless you turn on [encrypted Wi-Fi](#encrypted-wi-fi), and the PC never verifies the device. Another machine on the same network could read the traffic or pose as your device. Encryption only stops the reading. That is why yada asks before it uses a network. Names can be copied, so this protects against using the wrong network by accident, not against a targeted attack. Over USB none of this applies.
 
 A trusted Wi-Fi is known by its NetworkManager name, and a wired network by its name and the address of its router.
