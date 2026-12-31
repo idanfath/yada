@@ -28,8 +28,8 @@ var descriptions = [][2]string{
 }
 
 var builtin = map[string][]string{
-	"camera": {"--front", "--back", "--flip", "--rotate=90", "--rotate=180", "--rotate=270", "--crop=square", "--crop=4:3", "--crop=16:9", "--crop=9:16", "--zoom=1.5", "--zoom=2"},
-	"webcam": {"--front", "--back", "--flip", "--rotate=90", "--rotate=180", "--rotate=270", "--crop=square", "--crop=4:3", "--crop=16:9", "--crop=9:16", "--zoom=1.5", "--zoom=2", "--mic", "--preview"},
+	"camera": {"--front", "--back", "--flip", "--rotate=90", "--rotate=180", "--rotate=270", "--crop=square", "--crop=4:3", "--crop=16:9", "--crop=3:4", "--crop=9:16", "--zoom=1.5", "--zoom=2"},
+	"webcam": {"--front", "--back", "--flip", "--rotate=90", "--rotate=180", "--rotate=270", "--crop=square", "--crop=4:3", "--crop=16:9", "--crop=3:4", "--crop=9:16", "--zoom=1.5", "--zoom=2", "--mic", "--preview"},
 }
 
 func complete(c *config.Config, words []string) {
