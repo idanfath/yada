@@ -56,6 +56,10 @@ func TestFitWindow(t *testing.T) {
 		{[]string{"--window-max=1200x800", "--window-height=500"}, wide, []string{"--window-height=500"}},
 		{[]string{"--window-height=500", "--window-max=1200x800"}, wide, []string{"--window-width=1200"}},
 		{[]string{"--camera-size=1000x1000", "--window-max=600x500"}, wide, []string{"--camera-size=1000x1000", "--window-height=500"}},
+		{[]string{"--camera-size=1280x720", "--window-max=600x500", "--crop=400:720:440:0"}, unknown,
+			[]string{"--camera-size=1280x720", "--crop=400:720:440:0", "--window-height=500"}},
+		{[]string{"--camera-size=1280x720", "--window-max=600x500", "--capture-orientation=90", "--crop=400:720:440:0"}, unknown,
+			[]string{"--camera-size=1280x720", "--capture-orientation=90", "--crop=400:720:440:0", "--window-width=600"}},
 	} {
 		got, err := fitWindow(test.args, test.screen)
 		if err != nil || !slices.Equal(got, test.want) {
@@ -81,13 +85,23 @@ func TestParseCamera(t *testing.T) {
 		{"camera", []string{"--flip"}, "--capture-orientation=flip0", false, false},
 		{"camera", []string{"--flip", "--rotate=90"}, "--capture-orientation=flip270", false, false},
 		{"camera", []string{"--rotate=90", "--rotate=0"}, "--capture-orientation=0", false, false},
+		{"camera", []string{"--crop=square"}, "--crop=1080:1080:420:0", false, false},
+		{"camera", []string{"--crop=4:3", "--camera-size=1280x720"}, "--crop=960:720:160:0", false, false},
+		{"camera", []string{"--crop=9:16", "--rotate=90"}, "--crop=1920:1080:0:0", false, false},
+		{"camera", []string{"--crop=9:16", "--camera-size=1280x720"}, "--crop=400:720:438:0", false, false},
+		{"camera", []string{"--zoom=2", "--camera-size=1280x720"}, "--crop=640:360:320:180", false, false},
+		{"camera", []string{"--crop=square", "--zoom=1.5"}, "--crop=720:720:600:180", false, false},
+		{"camera", []string{"--crop=101:99:7:3"}, "--crop=101:99:7:3", false, false},
+		{"camera", []string{"--crop=800:400:100:200", "--zoom=2"}, "--crop=400:200:300:300", false, false},
+		{"camera", []string{"--crop=4:3", "--zoom=2", "--crop=off", "--zoom=1"}, "--camera-facing=back", false, false},
 	} {
 		got, err := parseCamera(test.command, test.args)
 		if err != nil || got.args[len(got.args)-1] != test.last || got.mic != test.mic || got.preview != test.preview {
 			t.Errorf("%s %v: got %+v, %v", test.command, test.args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--rotate=45"}, {"--rotate", "90"}, {"--mic"}, {"--preview"}} {
+	for _, args := range [][]string{{"--rotate=45"}, {"--rotate", "90"}, {"--mic"}, {"--preview"},
+		{"--crop=640:480"}, {"--crop=0:3"}, {"--crop"}, {"--crop=4x3"}, {"--zoom=0.5"}, {"--zoom=5"}, {"--zoom=NaN"}, {"--zoom", "2"}} {
 		if _, err := parseCamera("camera", args); err == nil {
 			t.Errorf("%v must be refused", args)
 		}

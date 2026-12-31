@@ -73,6 +73,7 @@ func parseCamera(command string, args []string) (cameraOptions, error) {
 	var o cameraOptions
 	var kept []string
 	facing, rotation, flip := "--camera-facing=back", "", false
+	crop, zoom := "", 1.0
 	for _, arg := range args {
 		name, value, _ := strings.Cut(arg, "=")
 		switch {
@@ -86,6 +87,16 @@ func parseCamera(command string, args []string) (cameraOptions, error) {
 				return o, fmt.Errorf("use --rotate=90, --rotate=180 or --rotate=270")
 			}
 			rotation = value
+		case name == "--crop":
+			if err := checkCrop(value); err != nil {
+				return o, err
+			}
+			crop = value
+		case name == "--zoom":
+			var err error
+			if zoom, err = parseZoom(value); err != nil {
+				return o, err
+			}
 		case arg == "--flip":
 			flip = true
 		case arg == "--no-flip":
@@ -111,6 +122,13 @@ func parseCamera(command string, args []string) (cameraOptions, error) {
 	o.args = append(o.args, kept...)
 	if rotation != "" || flip {
 		o.args = append(o.args, "--capture-orientation="+orientation(rotation, flip))
+	}
+	picture, ok := parseSize(lastValue(o.args, "--camera-size"))
+	if !ok {
+		return o, fmt.Errorf("use --camera-size=WIDTHxHEIGHT, e.g. --camera-size=1280x720")
+	}
+	if arg := cropArg(crop, zoom, picture, isSideways(lastValue(o.args, "--capture-orientation"))); arg != "" {
+		o.args = append(o.args, arg)
 	}
 	return o, nil
 }
@@ -147,7 +165,7 @@ func parseSize(text string) (size, bool) {
 
 func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 	var out []string
-	var limit, shape *size
+	var limit, shape, cropped *size
 	sideways := map[string]bool{}
 	for _, arg := range args {
 		flag, value, _ := strings.Cut(arg, "=")
@@ -169,8 +187,12 @@ func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 			if parsed, ok := parseSize(dimensions); ok {
 				shape = &parsed
 			}
+		case "--crop":
+			if parsed, ok := parseArea(value); ok {
+				cropped = &parsed.size
+			}
 		case "--capture-orientation", "--display-orientation":
-			sideways[flag] = slices.Contains([]string{"90", "270", "flip90", "flip270"}, value)
+			sideways[flag] = isSideways(value)
 		}
 		out = append(out, arg)
 	}
@@ -183,6 +205,8 @@ func fitWindow(args []string, screen func() (size, bool)) ([]string, error) {
 			return out, nil
 		}
 		shape = &current
+	} else if cropped != nil {
+		shape = cropped
 	}
 	if sideways["--capture-orientation"] != sideways["--display-orientation"] {
 		shape = &size{shape.height, shape.width}

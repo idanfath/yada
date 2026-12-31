@@ -43,7 +43,7 @@ func usage(path string) string {
 			{"mirror", "<devices> [args]", "show the screen on the PC"},
 		}) +
 		section("Camera and sound", [][]string{
-			{"camera", "<devices> [args]", "show the camera (--front, --rotate=90, --flip)"},
+			{"camera", "<devices> [args]", "show the camera (--front, --rotate=90, --flip, --crop=4:3, --zoom=1.5)"},
 			{"webcam", "<devices> [args]", "use the camera in PC apps (same, plus --mic, --preview)"},
 			{"mic", "<devices> [args]", "use the microphone in PC apps"},
 		}) +

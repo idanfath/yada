@@ -100,8 +100,13 @@ Options for `camera` and `webcam`:
 | `--front`, `--back` | which camera, back if omitted |
 | `--rotate=90`, `180`, `270` | turn the picture clockwise |
 | `--flip`, `--no-flip` | mirror the picture left to right |
+| `--crop=square`, `4:3`, `9:16`, ... | cut the picture to this shape, from the middle |
+| `--crop=WIDTH:HEIGHT:X:Y` | cut out these pixels, before any rotation |
+| `--zoom=1.5` | zoom into the middle, from 1 to 4 |
 | `--mic` | `webcam` only, add the microphone |
 | `--preview` | `webcam` only, show the picture on the PC. Closing it stops the webcam |
+
+Cropping and zooming throw pixels away. `--zoom=2` on a 1280x720 picture leaves 640x360. A larger `--camera-size` keeps more detail. `--crop=off` and `--zoom=1` undo what the config sets.
 
 Fish completes commands, devices, and your own flags.
 
@@ -145,6 +150,7 @@ fold      SM_F936*
 *          mirror,use     default  --window-max=1200x800
 tab        mirror,use     default  -b 4M --max-fps=45
 fold,tab   mirror,use     --fast   -m 1024 --no-audio
+fold       webcam,camera  default  --crop=4:3 --zoom=1.5
 
 # networks where yada may reach devices over Wi-Fi
 @wifi  Home 5G

@@ -110,6 +110,29 @@ func TestOptions(t *testing.T) {
 	}
 }
 
+func TestOptionsShowConfigValues(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "devices")
+	text := "tab PAD\ntab webcam default --zoom=1.3 --crop=4:3\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := optionsFor(c, cell{"tab", "webcam"})
+	shown := map[string]string{}
+	for _, o := range options {
+		shown[o.label] = o.choices[o.initial].label
+	}
+	if shown["Zoom"] != "1.3" || shown["Crop"] != "4:3" || shown["Rotate"] != "0" {
+		t.Errorf("got %v", shown)
+	}
+	if got := arguments(options, selection{"Zoom": 0, "Crop": 0}); !slices.Equal(got, []string{"--crop=off", "--zoom=1"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestStartAndStop(t *testing.T) {
 	m := newTest(t, obedient)
 	contains(t, m, "2 of 3 connected", "encrypted", "USB", "offline", "$ yada mirror tab")

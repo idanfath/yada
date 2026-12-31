@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 
 	"yada/internal/config"
 )
@@ -25,6 +26,16 @@ type option struct {
 	initial int
 }
 
+func (o *option) include(arg string) {
+	flag, value, _ := strings.Cut(arg, "=")
+	if value == "" || slices.ContainsFunc(o.choices, func(c choice) bool { return c.arg == arg }) {
+		return
+	}
+	if strings.HasPrefix(o.choices[0].arg, flag+"=") {
+		o.choices = append(o.choices, choice{value, arg})
+	}
+}
+
 type cell struct{ device, action string }
 
 func optionsFor(c *config.Config, at cell) []option {
@@ -40,6 +51,8 @@ func optionsFor(c *config.Config, at cell) []option {
 			{label: "Camera", choices: []choice{{"back", "--back"}, {"front", "--front"}}},
 			{label: "Rotate", choices: []choice{{"0", "--rotate=0"}, {"90", "--rotate=90"}, {"180", "--rotate=180"}, {"270", "--rotate=270"}}},
 			{label: "Flip", choices: []choice{{"off", "--no-flip"}, {"on", "--flip"}}},
+			{label: "Crop", choices: []choice{{"off", "--crop=off"}, {"square", "--crop=square"}, {"4:3", "--crop=4:3"}, {"9:16", "--crop=9:16"}}},
+			{label: "Zoom", choices: []choice{{"1", "--zoom=1"}, {"1.5", "--zoom=1.5"}, {"2", "--zoom=2"}, {"3", "--zoom=3"}}},
 		}
 		if at.action == "webcam" {
 			options = append(options,
@@ -53,6 +66,7 @@ func optionsFor(c *config.Config, at cell) []option {
 	defaults, _ := c.Expand(at.device, at.action, nil)
 	for i := range options {
 		for _, arg := range defaults {
+			options[i].include(arg)
 			if n := slices.IndexFunc(options[i].choices, func(c choice) bool { return c.arg == arg }); n >= 0 {
 				options[i].initial = n
 			}

@@ -10,6 +10,7 @@
 # device  commands       flag     args
 # *       mirror,use     default  --window-max=1200x800
 # tab     mirror,use     --fast   -m 1024 --no-audio
+# *       webcam,camera  default  --crop=4:3 --zoom=1.5
 
 # Encrypted Wi-Fi, experimental. `yada encrypt on` adds this line.
 # @encrypt on
